@@ -1,0 +1,143 @@
+diff --git a/web/src/api/approvals.ts b/web/src/api/approvals.ts
+index 030ae28..5ffb7c3 100644
+--- a/web/src/api/approvals.ts
++++ b/web/src/api/approvals.ts
+@@ -1,7 +1,7 @@
+-/** 接口层：三个端点的 fetch 封装。
++/** 接口层：三个端点的 fetch 封装（参考解）。
+  *
+- * 初始状态：只按第一轮联调时的理解写——列表用 cursor 翻页，
+- * 决策 POST 不带任何去重头，PATCH 不带版本头。
++ * 与初始态的差别：决策带 Idempotency-Key（同一提交意图内复用），
++ * 更新带 If-Match（客户端手上的 version）。
+  */
+ import { ApiError, type ApprovalStatus, type ListResponse } from "./types";
+ 
+@@ -29,12 +29,23 @@ export function fetchApprovals(params: {
+   return request<ListResponse>(`/approvals?${q.toString()}`);
+ }
+ 
++/** 同一提交意图（连点、重试）必须复用同一个键，因此由调用方持有并传入。 */
++export function newIdempotencyKey(): string {
++  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
++    return crypto.randomUUID();
++  }
++  // jsdom 或老浏览器没有 randomUUID 时的退路，字符集与契约一致
++  return `k-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
++}
++
+ export function submitDecision(
+   approvalId: string,
+   payload: { decision: "approved" | "rejected"; comment?: string },
++  idempotencyKey: string,
+ ): Promise<unknown> {
+   return request(`/approvals/${approvalId}/decision`, {
+     method: "POST",
++    headers: { "Idempotency-Key": idempotencyKey },
+     body: JSON.stringify(payload),
+   });
+ }
+@@ -42,9 +53,11 @@ export function submitDecision(
+ export function updateApproval(
+   approvalId: string,
+   payload: { priority?: number; note?: string },
++  ifMatch: number,
+ ): Promise<unknown> {
+   return request(`/approvals/${approvalId}`, {
+     method: "PATCH",
++    headers: { "If-Match": String(ifMatch) },
+     body: JSON.stringify(payload),
+   });
+ }
+diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionForm.tsx
+index 6d9f9c9..2f57252 100644
+--- a/web/src/components/DecisionForm.tsx
++++ b/web/src/components/DecisionForm.tsx
+@@ -1,6 +1,6 @@
+-import { useState } from "react";
++import { useRef, useState } from "react";
+ import { useMutation } from "@tanstack/react-query";
+-import { fetchApprovals, submitDecision, updateApproval } from "../api/approvals";
++import { newIdempotencyKey, submitDecision, updateApproval } from "../api/approvals";
+ import { ApiError, type Approval } from "../api/types";
+ 
+ interface Props {
+@@ -8,20 +8,31 @@ interface Props {
+   onRefreshList: () => void;
+ }
+ 
+-/** 决策与优先级编辑面板。
++/** 决策与优先级编辑面板（参考解）。
+  *
+- * 初始状态（第 2、3 轮反馈后仍未修）：
+- * - 提交决策不带任何去重信息，连点两次就是两次请求；
+- * - 改优先级不带版本信息，冲突只会弹一句通用报错，也不重新拉列表。
++ * - 提交决策：一个审批单对应一把 Idempotency-Key，连点与失败重试都复用同一把；
++ *   处理中按钮禁用，连点发不出第二个请求；
++ * - 改优先级：带 If-Match（手上那份 version），409 时提示「版本已更新」
++ *   并触发一次列表重取，避免旧数据覆盖同事的改动。
+  */
+ export function DecisionForm({ approval, onRefreshList }: Props) {
+   const [comment, setComment] = useState("");
+   const [priority, setPriority] = useState(String(approval.priority));
+   const [error, setError] = useState<string | null>(null);
+   const [notice, setNotice] = useState<string | null>(null);
++  const [localVersion, setLocalVersion] = useState(approval.version);
++
++  // 键跟着「这次提交意图」走，而不是跟着请求走：换审批单才换新键，重试不换
++  const keyRef = useRef<{ approvalId: string; key: string }>({
++    approvalId: approval.id,
++    key: newIdempotencyKey(),
++  });
++  if (keyRef.current.approvalId !== approval.id) {
++    keyRef.current = { approvalId: approval.id, key: newIdempotencyKey() };
++  }
+ 
+   const decision = useMutation({
+-    mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }),
++    mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }, keyRef.current.key),
+     onSuccess: () => {
+       setError(null);
+       setNotice("决策已提交");
+@@ -34,13 +45,21 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+   });
+ 
+   const patch = useMutation({
+-    mutationFn: () => updateApproval(approval.id, { priority: Number(priority) }),
+-    onSuccess: () => {
++    mutationFn: () => updateApproval(approval.id, { priority: Number(priority) }, localVersion),
++    onSuccess: (resp: unknown) => {
+       setError(null);
++      const v = (resp as { version?: number } | null)?.version;
++      if (typeof v === "number") setLocalVersion(v);
+       setNotice("优先级已保存");
+     },
+     onError: (err: unknown) => {
+       setNotice(null);
++      if (err instanceof ApiError && err.status === 409) {
++        // 服务端已有新版：提示 + 只重取一次列表，让用户基于最新数据再改
++        setError("版本已更新，请核对最新数据后重试");
++        onRefreshList();
++        return;
++      }
+       setError(err instanceof ApiError && err.serverMessage ? err.serverMessage : "保存失败，请重试");
+     },
+   });
+@@ -56,7 +75,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
+       </label>
+       <div>
+-        <button type="button" onClick={() => decision.mutate()}>
++        <button type="button" disabled={decision.isPending || decision.isSuccess} onClick={() => decision.mutate()}>
+           同意
+         </button>
+       </div>
+@@ -64,7 +83,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+         新优先级
+         <input value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="priority" />
+       </label>
+-      <button type="button" onClick={() => patch.mutate()}>
++      <button type="button" disabled={patch.isPending} onClick={() => patch.mutate()}>
+         保存优先级
+       </button>
+       {error && <p role="alert">{error}</p>}
