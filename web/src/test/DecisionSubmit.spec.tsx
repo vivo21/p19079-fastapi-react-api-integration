@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "../App";
-import { getCallLog, resetBehaviour, resetCallLog, resetDecisionStore } from "./handlers";
+import { getCallLog, queueDecisionFailureOnce, resetBehaviour, resetCallLog, resetDecisionStore } from "./handlers";
 
 async function openForm(user: ReturnType<typeof userEvent.setup>) {
   render(<App />);
@@ -32,17 +32,24 @@ describe("决策提交", () => {
     expect(getCallLog().decisionPosts).toHaveLength(1);
   });
 
-  it("每次提交都带 Idempotency-Key，同一提交意图内复用同一个键", async () => {
+  it("提交带 Idempotency-Key，失败后重试必须复用同一把键", async () => {
     const user = userEvent.setup();
+    queueDecisionFailureOnce();
     await openForm(user);
 
+    await user.click(screen.getByRole("button", { name: "同意" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    // 第一次失败后重试：键必须还是同一把，换键等于没做幂等
     await user.click(screen.getByRole("button", { name: "同意" }));
     await waitFor(() => expect(screen.getByText("决策已提交")).toBeInTheDocument());
 
     const posts = getCallLog().decisionPosts;
-    expect(posts).toHaveLength(1);
-    expect(posts[0].key, "提交必须带 Idempotency-Key").not.toBeNull();
-    expect(posts[0].key).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    expect(posts).toHaveLength(2);
+    for (const p of posts) {
+      expect(p.key, "提交必须带 Idempotency-Key").not.toBeNull();
+      expect(p.key).toMatch(/^[A-Za-z0-9_-]{6,}$/);
+    }
+    expect(posts[1].key).toBe(posts[0].key);
   });
 
   it("决策成功后刷新列表", async () => {

@@ -30,10 +30,11 @@ export function getCallLog(): CallLog {
   return log;
 }
 
-/** 测试可临时让 PATCH 返回 409/422，模拟服务端判定结果。 */
+/** 测试可临时让 PATCH 返回 409/422、让下一次决策请求 500。 */
 export const behaviour = {
   patchStatus: 200 as number,
   patchBody: null as Record<string, unknown> | null,
+  decisionFailureQueue: [] as number[],
 };
 
 export function setPatchConflict(currentVersion: number) {
@@ -46,9 +47,15 @@ export function setPatchUnprocessable(message: string) {
   behaviour.patchBody = { message, detail: [{ loc: ["body", "priority"], msg: "ensure_value_is_in_range" }] };
 }
 
+/** 让接下来的 n 次决策请求返回 500（测「失败重试必须复用同一把键」）。 */
+export function queueDecisionFailureOnce() {
+  behaviour.decisionFailureQueue.push(500);
+}
+
 export function resetBehaviour() {
   behaviour.patchStatus = 200;
   behaviour.patchBody = null;
+  behaviour.decisionFailureQueue = [];
 }
 
 /** 桩端的幂等记忆：同键重放返回同一 decision_id（与参考解行为一致）。 */
@@ -75,6 +82,11 @@ export const handlers = [
   http.post("/api/v1/approvals/:id/decision", async ({ request, params }) => {
     const key = request.headers.get("Idempotency-Key");
     log.decisionPosts.push({ key });
+    // 队列里有失败预设：本次直接 500，用来测重试是否复用同一把键
+    if (behaviour.decisionFailureQueue.length > 0) {
+      const status = behaviour.decisionFailureQueue.shift()!;
+      return HttpResponse.json({ message: "上游暂时不可用" }, { status });
+    }
     const approvalId = String(params.id);
     // 键存在且已记过：重放，返回首次结果（服务端幂等语义）
     if (key && decisionStore.has(key)) {
