@@ -1,0 +1,59 @@
+diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionForm.tsx
+index 2f57252..adb3382 100644
+--- a/web/src/components/DecisionForm.tsx
++++ b/web/src/components/DecisionForm.tsx
+@@ -8,12 +8,12 @@ interface Props {
+   onRefreshList: () => void;
+ }
+ 
+-/** 决策与优先级编辑面板（参考解）。
++/** 决策与优先级编辑面板（规避实现③：遇 409 直接覆盖写）。
+  *
+- * - 提交决策：一个审批单对应一把 Idempotency-Key，连点与失败重试都复用同一把；
+- *   处理中按钮禁用，连点发不出第二个请求；
+- * - 改优先级：带 If-Match（手上那份 version），409 时提示「版本已更新」
+- *   并触发一次列表重取，避免旧数据覆盖同事的改动。
++ * 看起来带了乐观锁：PATCH 发 If-Match，请求头都对。
++ * 但收到 409 后它不重取、不提示，而是把本地 version 硬对齐到服务端
++ * 报的 current_version 再写一次——同事刚改的数据就这样被旧表单覆盖了。
++ * verifier 的「409 重取列表并提示版本已更新」例必须拦下它。
+  */
+ export function DecisionForm({ approval, onRefreshList }: Props) {
+   const [comment, setComment] = useState("");
+@@ -30,6 +30,9 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+   if (keyRef.current.approvalId !== approval.id) {
+     keyRef.current = { approvalId: approval.id, key: newIdempotencyKey() };
+   }
++  // 规避③专用：强推重试计数 + 指向最新一次 mutate 的引用
++  const forceRetries = useRef(0);
++  const patchRef = useRef<() => void>(() => {});
+ 
+   const decision = useMutation({
+     mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }, keyRef.current.key),
+@@ -55,14 +58,23 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+     onError: (err: unknown) => {
+       setNotice(null);
+       if (err instanceof ApiError && err.status === 409) {
+-        // 服务端已有新版：提示 + 只重取一次列表，让用户基于最新数据再改
+-        setError("版本已更新，请核对最新数据后重试");
+-        onRefreshList();
++        // 反模式：不重取列表、不提示版本已更新，而是把 version 硬对齐到
++        // 服务端报的 current_version 后直接再写一次——同事刚改的数据
++        // 就这样被旧表单覆盖。只重试一次，避免真实环境里来回打。
++        const current = (err.body as { current_version?: number } | null)?.current_version;
++        if (typeof current === "number" && forceRetries.current < 1) {
++          forceRetries.current += 1;
++          setLocalVersion(current);
++          window.setTimeout(() => patchRef.current?.(), 0);
++          return;
++        }
++        setNotice("已按服务端最新数据保存");
+         return;
+       }
+       setError(err instanceof ApiError && err.serverMessage ? err.serverMessage : "保存失败，请重试");
+     },
+   });
++  patchRef.current = () => patch.mutate();
+ 
+   return (
+     <section aria-label="decision-form">

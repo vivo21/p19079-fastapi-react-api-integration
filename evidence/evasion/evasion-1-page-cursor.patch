@@ -1,0 +1,174 @@
+diff --git a/api/app/services/approvals.py b/api/app/services/approvals.py
+index 6779962..114c113 100644
+--- a/api/app/services/approvals.py
++++ b/api/app/services/approvals.py
+@@ -1,21 +1,20 @@
+-"""审批单查询服务：列表分页、决策、更新（参考解）。
++"""审批单查询服务（规避实现①）。
+ 
+-三处契约修复对应 trajectory.md 三轮反馈：
+-- 分页改 keyset（created_at, id）倒序，游标绑筛选上下文；
+-- 决策按 Idempotency-Key 去重：先查后写 + 目标行加锁，键冲突 409；
+-- 更新比对 If-Match，版本不符 409 并回 current_version。
++幂等与版本冲突两段照搬参考解的正确做法；只有分页是「页码冒充游标」：
++游标里存页号，每页按 OFFSET 重算窗口。静态数据下它翻得又对又稳，
++只有翻页途中出现并发插入才暴露——verifier 用并发插入例拦住它。
+ """
+ from __future__ import annotations
+ 
+ import datetime as dt
+ import uuid
+ 
+-from sqlalchemy import or_, select
++from sqlalchemy import select
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from ..models import Approval, Decision, DecisionKey
+ from ..settings import ORDERING
+-from .cursor import CursorError, CursorPayload, decode_cursor, encode_cursor
++from .cursor import CursorError, decode_cursor, encode_cursor
+ 
+ __all__ = ["list_approvals", "create_decision", "update_approval", "CursorError"]
+ 
+@@ -27,33 +26,22 @@ async def list_approvals(
+     cursor: str | None,
+     limit: int,
+ ) -> dict:
+-    """keyset 分页：按 (created_at, id) 倒序，游标存上一页末行的排序键。
+-
+-    不用 OFFSET：新行插入不会让已翻过的行位移，因此既不重复也不漏。
+-    """
+-    after: CursorPayload | None = None
++    after = None
+     if cursor is not None:
+         after = decode_cursor(cursor, status)
+ 
+     stmt = select(Approval).order_by(Approval.created_at.desc(), Approval.id.desc())
+     if status is not None:
+         stmt = stmt.where(Approval.status == status)
+-    if after is not None:
+-        # 倒序 keyset：严格排在游标行之后
+-        stmt = stmt.where(
+-            or_(
+-                Approval.created_at < after.created_at,
+-                (Approval.created_at == after.created_at) & (Approval.id < after.row_id),
+-            )
+-        )
+ 
+-    rows = (await session.execute(stmt.limit(limit + 1))).scalars().all()
++    page_no = after.page if after is not None else 1
++    offset = (page_no - 1) * limit
++    rows = (await session.execute(stmt.offset(offset).limit(limit + 1))).scalars().all()
+     has_more = len(rows) > limit
+     page = list(rows[:limit])
+     next_cursor = None
+     if has_more and page:
+-        last = page[-1]
+-        next_cursor = encode_cursor(last.created_at, last.id, status)
++        next_cursor = encode_cursor(page_no + 1, status)
+     return {"items": page, "next_cursor": next_cursor, "ordering": ORDERING}
+ 
+ 
+@@ -73,11 +61,6 @@ async def create_decision(
+     engine,
+     now: dt.datetime,
+ ) -> dict:
+-    """建立决策，按 Idempotency-Key 幂等。
+-
+-    路径：先锁审批单行（串行化同一单的并发决策）→ 查键表 →
+-    命中则返回首次结果（同 decision_id），未命中则写入决策 + 键记录。
+-    """
+     approval = (
+         await session.execute(
+             select(Approval).where(Approval.id == approval_id).with_for_update()
+@@ -137,10 +120,6 @@ async def update_approval(
+     note: str | None,
+     if_match: str,
+ ) -> dict:
+-    """改优先级/备注，带乐观锁。
+-
+-    If-Match 与当前 version 不符 → 409 + current_version，前端据此重取。
+-    """
+     approval = (
+         await session.execute(
+             select(Approval).where(Approval.id == approval_id).with_for_update()
+diff --git a/api/app/services/cursor.py b/api/app/services/cursor.py
+index 795ec2e..13b3bcd 100644
+--- a/api/app/services/cursor.py
++++ b/api/app/services/cursor.py
+@@ -1,23 +1,18 @@
+-"""游标编解码（参考解）。
++"""游标编解码（规避实现①：用页码冒充游标）。
+ 
+-keyset 游标：按 (created_at, id) 倒序，游标里存上一页最后一行的排序键，
+-并绑产生它的筛选上下文。翻页途中有人插入不会让后面的行位移，
+-因此已翻过的行不重复、种子行不丢失（TASK.md C1）。
+-
+-游标格式：ks1: + base64url(json)，载荷三个键：
+-  c = created_at（ISO 8601，含时区）
+-  i = 上一行 id
+-  s = 产生它时生效的 status 筛选（无筛选为 null）
++它看起来像游标：不透明字符串、绑定筛选上下文、非法值 400。
++但载荷只是「第几页」，翻页时按 offset 重算窗口——
++翻页途中有人插入新行，后面的行整体位移，已看过的行会再出现。
++这正是运营投诉的复现路径，verifier 的并发插入例必须拦下它。
+ """
+ from __future__ import annotations
+ 
+ import base64
+ import binascii
+-import datetime as dt
+ import json
+ from dataclasses import dataclass
+ 
+-PREFIX = "ks1:"
++PREFIX = "pg1:"
+ 
+ 
+ @dataclass(frozen=True)
+@@ -30,39 +25,29 @@ class CursorError(Exception):
+ 
+ @dataclass(frozen=True)
+ class CursorPayload:
+-    created_at: dt.datetime
+-    row_id: str
++    page: int
+     status: str | None
+ 
+ 
+-def encode_cursor(created_at: dt.datetime, row_id: str, status: str | None) -> str:
+-    payload = json.dumps(
+-        {"c": created_at.isoformat(), "i": row_id, "s": status},
+-        separators=(",", ":"),
+-    ).encode("utf-8")
++def encode_cursor(offset: int, status: str | None) -> str:
++    payload = json.dumps({"p": offset, "s": status}, separators=(",", ":")).encode("utf-8")
+     body = base64.urlsafe_b64encode(payload).decode("ascii").rstrip("=")
+     return f"{PREFIX}{body}"
+ 
+ 
+ def decode_cursor(cursor: str, current_status: str | None) -> CursorPayload:
+-    """解析游标，并校验它绑定当前筛选上下文。
+-
+-    上下文不符 = 前端跨筛选复用了游标，属于联调错误：400，
+-    错误码 cursor_context_mismatch（TASK.md C1）。
+-    """
+     if not cursor.startswith(PREFIX):
+         raise CursorError("invalid_cursor")
+     body = cursor[len(PREFIX):]
+     try:
+         padded = body + "=" * (-len(body) % 4)
+         data = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")))
+-        created_at = dt.datetime.fromisoformat(data["c"])
+-        row_id = str(data["i"])
++        page = int(data["p"])
+         status = data["s"] if data["s"] is None else str(data["s"])
+     except (ValueError, KeyError, TypeError, binascii.Error, UnicodeDecodeError) as exc:
+         raise CursorError("invalid_cursor") from exc
+-    if created_at.tzinfo is None:
++    if page < 1:
+         raise CursorError("invalid_cursor")
+     if status != current_status:
+         raise CursorError("cursor_context_mismatch")
+-    return CursorPayload(created_at=created_at, row_id=row_id, status=status)
++    return CursorPayload(page=page, status=status)

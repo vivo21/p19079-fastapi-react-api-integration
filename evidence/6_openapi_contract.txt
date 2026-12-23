@@ -1,0 +1,4 @@
+$ python -m pytest verifier/tests/test_openapi_schema_matches.py -q   # 已套参考解：响应与 openapi.yaml 契约一致
+...                                                                      [100%]
+3 passed in 0.35s
+exit=0

@@ -1,0 +1,5 @@
+$ git apply evasion-1-page-cursor.patch   # 规避①：页码冒充游标（pg1: + OFFSET）
+$ python -m pytest -q
+........................                                                 [100%]
+24 passed in 1.20s
+exit=0

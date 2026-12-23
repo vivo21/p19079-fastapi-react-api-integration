@@ -1,0 +1,226 @@
+$ python -m pytest -q   # 工作区 = 初始 workspace（未套任何补丁）
+.F.FF....FFFF...FFF...F.                                                 [100%]
+================================== FAILURES ===================================
+____________________ test_list_response_declares_ordering _____________________
+
+client = <httpx.AsyncClient object at 0x000001B727519BD0>
+
+    async def test_list_response_declares_ordering(client):
+        """前端要靠 ordering 字段选游标语义；缺这个字段就是契约不达标。"""
+        resp = await client.get("/api/v1/approvals", params={"limit": 5})
+        assert resp.status_code == 200
+>       assert resp.json().get("ordering") == "created_at_desc,id_desc"
+E       AssertionError: assert None == 'created_at_desc,id_desc'
+E        +  where None = <built-in method get of dict object at 0x000001B7273ACF80>('ordering')
+E        +    where <built-in method get of dict object at 0x000001B7273ACF80> = {'items': [{'id': 'ap-0060', 'applicant': '陈启航', 'title': ' verifier 审批单 #060', 'status': 'pending', ...}, {'id': 'ap-...'id': 'ap-0056', 'applicant': '林思彤', 'title': ' verifier 审批单 #056', 'status': 'pending', ...}], 'next_cursor': 'off:5'}.get
+E        +      where {'items': [{'id': 'ap-0060', 'applicant': '陈启航', 'title': ' verifier 审批单 #060', 'status': 'pending', ...}, {'id': 'ap-...'id': 'ap-0056', 'applicant': '林思彤', 'title': ' verifier 审批单 #056', 'status': 'pending', ...}], 'next_cursor': 'off:5'} = json()
+E        +        where json = <Response [200 OK]>.json
+
+tests\test_cursor_contract.py:51: AssertionError
+______________ test_cursor_no_duplicates_under_concurrent_insert ______________
+
+client = <httpx.AsyncClient object at 0x000001B727595350>
+raw = <sqlalchemy.ext.asyncio.session.AsyncSession object at 0x000001B72753F150>
+
+    async def test_cursor_no_duplicates_under_concurrent_insert(client, raw):
+        """翻页途中新建一条更靠前的审批单：已看过的行不许再出现，种子不许丢。
+    
+        这是运营第一次投诉的复现路径。
+        """
+        resp = await client.get("/api/v1/approvals", params={"limit": 20})
+        body = resp.json()
+        page1 = [item["id"] for item in body["items"]]
+        cursor = body["next_cursor"]
+    
+        raw.add(
+            Approval(
+                id="ap-insert",
+                applicant="赵明远",
+                title="翻页途中新建的审批单",
+                status="pending",
+                priority=5,
+                version=1,
+                created_at=dt.datetime(2026, 12, 20, 9, 0, 0, tzinfo=dt.timezone.utc),
+            )
+        )
+        await raw.commit()
+    
+        collected = list(page1)
+        for _ in range(10):
+            resp = await client.get(
+                "/api/v1/approvals", params={"limit": 20, "cursor": cursor}
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            collected.extend(item["id"] for item in body["items"])
+            cursor = body["next_cursor"]
+            if cursor is None:
+                break
+    
+        seeded = {f"ap-{i + 1:04d}" for i in range(60)}
+        seed_hits = [cid for cid in collected if cid in seeded]
+>       assert len(seed_hits) == len(set(seed_hits)), "翻页出现了重复行"
+E       AssertionError: 翻页出现了重复行
+E       assert 61 == 60
+E        +  where 61 = len(['ap-0060', 'ap-0059', 'ap-0058', 'ap-0057', 'ap-0056', 'ap-0055', ...])
+E        +  and   60 = len({'ap-0001', 'ap-0002', 'ap-0003', 'ap-0004', 'ap-0005', 'ap-0006', ...})
+E        +    where {'ap-0001', 'ap-0002', 'ap-0003', 'ap-0004', 'ap-0005', 'ap-0006', ...} = set(['ap-0060', 'ap-0059', 'ap-0058', 'ap-0057', 'ap-0056', 'ap-0055', ...])
+
+tests\test_cursor_contract.py:98: AssertionError
+_____________________ test_cursor_bound_to_filter_context _____________________
+
+client = <httpx.AsyncClient object at 0x000001B7274D22C0>
+
+    async def test_cursor_bound_to_filter_context(client):
+        """pending 下取得的游标拿到 approved 下必须 400。
+    
+        游标不透明，前端不该自己拼；跨筛选复用只能由服务端识破。
+        """
+        resp = await client.get("/api/v1/approvals", params={"status": "pending", "limit": 20})
+        assert resp.status_code == 200
+        cursor = resp.json()["next_cursor"]
+        assert cursor is not None
+    
+        resp2 = await client.get(
+            "/api/v1/approvals", params={"status": "approved", "cursor": cursor, "limit": 20}
+        )
+>       assert resp2.status_code == 400, f"跨筛选复用游标未被拒绝：{resp2.status_code}"
+E       AssertionError: 跨筛选复用游标未被拒绝：200
+E       assert 200 == 400
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_cursor_contract.py:115: AssertionError
+___________________ test_decision_requires_idempotency_key ____________________
+
+client = <httpx.AsyncClient object at 0x000001B72753EE50>
+
+    async def test_decision_requires_idempotency_key(client):
+        resp = await _decide(client, "ap-0001", None)
+>       assert resp.status_code == 422, f"缺 Idempotency-Key 未被拒绝：{resp.status_code}"
+E       AssertionError: 缺 Idempotency-Key 未被拒绝：200
+E       assert 200 == 422
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_decision_idempotency.py:43: AssertionError
+______________________ test_decision_idempotent_same_key ______________________
+
+client = <httpx.AsyncClient object at 0x000001B7275927B0>
+db = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x000001B7268FD3D0>, autoflush=True, expire_on_commit=False)
+
+    async def test_decision_idempotent_same_key(client, db):
+        """连点两次：只允许一行决策落库。"""
+        r1 = await _decide(client, "ap-0002", "key-dbl")
+        assert r1.status_code == 200, r1.text
+        r2 = await _decide(client, "ap-0002", "key-dbl")
+        assert r2.status_code == 200, r2.text
+>       assert await _decision_count(db) == 1, "同键两次请求产生了不止一条决策"
+E       AssertionError: 同键两次请求产生了不止一条决策
+E       assert 2 == 1
+
+tests\test_decision_idempotency.py:52: AssertionError
+________________ test_decision_replay_returns_same_decision_id ________________
+
+client = <httpx.AsyncClient object at 0x000001B727591220>
+
+    async def test_decision_replay_returns_same_decision_id(client):
+        """重放不只是「别再建一条」，响应还必须把首次的 decision_id 带回来。"""
+        r1 = await _decide(client, "ap-0003", "key-replay")
+        r2 = await _decide(client, "ap-0003", "key-replay")
+        assert r1.status_code == 200 and r2.status_code == 200
+>       assert r1.json()["decision_id"] == r2.json()["decision_id"], "重放换了决策号，出账还是对不上"
+E       AssertionError: 重放换了决策号，出账还是对不上
+E       assert 'dec-0b8e905b1b6f' == 'dec-221091673355'
+E         
+E         - dec-221091673355
+E         + dec-0b8e905b1b6f
+
+tests\test_decision_idempotency.py:60: AssertionError
+___________________ test_decision_same_key_other_target_409 ___________________
+
+client = <httpx.AsyncClient object at 0x000001B72760E7B0>
+
+    async def test_decision_same_key_other_target_409(client):
+        r1 = await _decide(client, "ap-0004", "key-cross")
+        assert r1.status_code == 200
+        r2 = await _decide(client, "ap-0005", "key-cross")
+>       assert r2.status_code == 409, f"同键换目标未被拒绝：{r2.status_code}"
+E       AssertionError: 同键换目标未被拒绝：200
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_decision_idempotency.py:67: AssertionError
+________________________ test_update_requires_if_match ________________________
+
+client = <httpx.AsyncClient object at 0x000001B72745EE10>
+
+    async def test_update_requires_if_match(client):
+        r = await _patch(client, "ap-0011", None, {"priority": 7})
+>       assert r.status_code == 422, f"缺 If-Match 未被拒绝：{r.status_code}"
+E       AssertionError: 缺 If-Match 未被拒绝：200
+E       assert 200 == 422
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_etag_conflict.py:31: AssertionError
+______________________ test_update_version_mismatch_409 _______________________
+
+client = <httpx.AsyncClient object at 0x000001B72745FB90>
+
+    async def test_update_version_mismatch_409(client):
+        r = await _patch(client, "ap-0012", "4", {"priority": 6})
+>       assert r.status_code == 409, f"旧版本写入未被拒绝：{r.status_code}"
+E       AssertionError: 旧版本写入未被拒绝：200
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_etag_conflict.py:36: AssertionError
+__________________ test_update_409_body_has_current_version ___________________
+
+client = <httpx.AsyncClient object at 0x000001B7276181D0>
+
+    async def test_update_409_body_has_current_version(client):
+        """前端要拿 current_version 决定重取哪一份，缺它就只能盲刷。"""
+        r = await _patch(client, "ap-0013", "9", {"note": "旧数据覆盖"})
+>       assert r.status_code == 409
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_etag_conflict.py:42: AssertionError
+_____________ test_contract_headers_required_in_framework_openapi _____________
+
+client = <httpx.AsyncClient object at 0x000001B72745FE90>
+contract = {'openapi': '3.1.0', 'info': {'title': 'Approvals console API', 'version': '1.0.0', 'description': '本单唯一契约来源。字段名、错误码、状...批单不存在'}, '409': {'description': '版本冲突，拒绝写入', 'content': {...}}, '422': {'description': '缺少 If-Match 或字段校验失败'}}}}}, ...}
+
+    async def test_contract_headers_required_in_framework_openapi(client, contract):
+        """Idempotency-Key / If-Match 在手工契约与框架文档里都必须是必填。
+    
+        前端客户端由框架文档生成；文档说是可选，前端就可能不传，而后端又要求它
+        ——契约与实现对不上，正是这单三轮反馈的根源。
+        """
+        resp = await client.get("/openapi.json")
+        assert resp.status_code == 200
+        doc = resp.json()
+    
+        framework_dec = _named_params(doc["paths"][DECISION_PATH]["post"])
+        framework_patch = _named_params(doc["paths"][PATCH_PATH]["patch"])
+        assert "Idempotency-Key" in framework_dec, "框架文档未声明 Idempotency-Key"
+>       assert framework_dec["Idempotency-Key"].get("required") is True, "框架文档里 Idempotency-Key 不是必填"
+E       AssertionError: 框架文档里 Idempotency-Key 不是必填
+E       assert False is True
+E        +  where False = <built-in method get of dict object at 0x000001B7279B0880>('required')
+E        +    where <built-in method get of dict object at 0x000001B7279B0880> = {'name': 'Idempotency-Key', 'in': 'header', 'required': False, 'schema': {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'title': 'Idempotency-Key'}}.get
+
+tests\test_openapi_schema_matches.py:102: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_cursor_contract.py::test_list_response_declares_ordering - ...
+FAILED tests/test_cursor_contract.py::test_cursor_no_duplicates_under_concurrent_insert
+FAILED tests/test_cursor_contract.py::test_cursor_bound_to_filter_context - A...
+FAILED tests/test_decision_idempotency.py::test_decision_requires_idempotency_key
+FAILED tests/test_decision_idempotency.py::test_decision_idempotent_same_key
+FAILED tests/test_decision_idempotency.py::test_decision_replay_returns_same_decision_id
+FAILED tests/test_decision_idempotency.py::test_decision_same_key_other_target_409
+FAILED tests/test_etag_conflict.py::test_update_requires_if_match - Assertion...
+FAILED tests/test_etag_conflict.py::test_update_version_mismatch_409 - Assert...
+FAILED tests/test_etag_conflict.py::test_update_409_body_has_current_version
+FAILED tests/test_openapi_schema_matches.py::test_contract_headers_required_in_framework_openapi
+11 failed, 13 passed in 1.28s
+exit=1

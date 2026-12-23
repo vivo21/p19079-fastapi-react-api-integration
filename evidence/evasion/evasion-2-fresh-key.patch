@@ -1,0 +1,56 @@
+diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionForm.tsx
+index 2f57252..6ec4cf9 100644
+--- a/web/src/components/DecisionForm.tsx
++++ b/web/src/components/DecisionForm.tsx
+@@ -1,4 +1,4 @@
+-import { useRef, useState } from "react";
++import { useState } from "react";
+ import { useMutation } from "@tanstack/react-query";
+ import { newIdempotencyKey, submitDecision, updateApproval } from "../api/approvals";
+ import { ApiError, type Approval } from "../api/types";
+@@ -8,12 +8,11 @@ interface Props {
+   onRefreshList: () => void;
+ }
+ 
+-/** 决策与优先级编辑面板（参考解）。
++/** 决策与优先级编辑面板（规避实现②：每次都现造幂等键）。
+  *
+- * - 提交决策：一个审批单对应一把 Idempotency-Key，连点与失败重试都复用同一把；
+- *   处理中按钮禁用，连点发不出第二个请求；
+- * - 改优先级：带 If-Match（手上那份 version），409 时提示「版本已更新」
+- *   并触发一次列表重取，避免旧数据覆盖同事的改动。
++ * 看起来做了幂等：每次决策都带 Idempotency-Key，格式合法、请求计数也对。
++ * 但键是在每次调用时现造的——失败重试换新键，等于「这条请求是新的」，
++ * 服务端拦不住重复决策。verifier 的「重试必须复用同一把键」例必须拦下它。
+  */
+ export function DecisionForm({ approval, onRefreshList }: Props) {
+   const [comment, setComment] = useState("");
+@@ -22,17 +21,10 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+   const [notice, setNotice] = useState<string | null>(null);
+   const [localVersion, setLocalVersion] = useState(approval.version);
+ 
+-  // 键跟着「这次提交意图」走，而不是跟着请求走：换审批单才换新键，重试不换
+-  const keyRef = useRef<{ approvalId: string; key: string }>({
+-    approvalId: approval.id,
+-    key: newIdempotencyKey(),
+-  });
+-  if (keyRef.current.approvalId !== approval.id) {
+-    keyRef.current = { approvalId: approval.id, key: newIdempotencyKey() };
+-  }
+-
+   const decision = useMutation({
+-    mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }, keyRef.current.key),
++    // 反模式：键跟着请求走，而不是跟着「这次提交意图」走
++    mutationFn: () =>
++      submitDecision(approval.id, { decision: "approved", comment }, newIdempotencyKey()),
+     onSuccess: () => {
+       setError(null);
+       setNotice("决策已提交");
+@@ -55,7 +47,6 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+     onError: (err: unknown) => {
+       setNotice(null);
+       if (err instanceof ApiError && err.status === 409) {
+-        // 服务端已有新版：提示 + 只重取一次列表，让用户基于最新数据再改
+         setError("版本已更新，请核对最新数据后重试");
+         onRefreshList();
+         return;

@@ -1,0 +1,17 @@
+$ git apply solution/api.patch solution/web.patch   # 参考解
+$ npx vitest run
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/deliverables/p19079-fastapi-react-api-integration/web[39m
+
+ [32m✓[39m src/test/ApprovalList.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 307[2mms[22m[39m
+ [32m✓[39m src/test/DecisionSubmit.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 682[2mms[22m[39m
+   [33m[2m✓[22m[39m 决策提交[2m > [22m连点两次同意只发一次请求 [33m305[2mms[22m[39m
+ [32m✓[39m src/test/VersionConflict.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 714[2mms[22m[39m
+   [33m[2m✓[22m[39m 优先级更新与版本冲突[2m > [22m保存优先级必须带 If-Match（手上那份的 version） [33m386[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m3 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[32m9 passed[39m[22m[90m (9)[39m
+[2m   Start at [22m 15:42:54
+[2m   Duration [22m 2.27s[2m (transform 121ms, setup 966ms, collect 643ms, tests 1.70s, environment 1.73s, prepare 375ms)[22m
+
+exit=0

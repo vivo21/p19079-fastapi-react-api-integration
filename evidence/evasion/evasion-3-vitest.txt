@@ -1,0 +1,560 @@
+$ git apply evasion-3-overwrite-409.patch   # 规避③：遇 409 对齐 current_version 直接再写
+$ npx vitest run
+
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/deliverables/p19079-evade/web[39m
+
+ [32m✓[39m src/test/ApprovalList.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 301[2mms[22m[39m
+ [32m✓[39m src/test/DecisionSubmit.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 688[2mms[22m[39m
+   [33m[2m✓[22m[39m 决策提交[2m > [22m连点两次同意只发一次请求 [33m315[2mms[22m[39m
+ [31m❯[39m src/test/VersionConflict.spec.tsx [2m([22m[2m3 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 1636[2mms[22m[39m
+   [33m[2m✓[22m[39m 优先级更新与版本冲突[2m > [22m保存优先级必须带 If-Match（手上那份的 version） [33m361[2mms[22m[39m
+[31m   [31m×[31m 优先级更新与版本冲突[2m > [22m收到 409 时重新拉取列表并提示版本已更新[33m 1135[2mms[22m[31m[39m
+[31m     → Unable to find role="alert"
+
+Ignored nodes: comments, script, style
+[36m<body>[31m
+  [36m<div>[31m
+    [36m<main>[31m
+      [36m<h1>[31m
+        [0m审批台[0m
+      [36m</h1>[31m
+      [36m<nav[31m
+        [33maria-label[31m=[32m"status-filter"[31m
+      [36m>[31m
+        [36m<button[31m
+          [33maria-pressed[31m=[32m"true"[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m全部[0m
+        [36m</button>[31m
+        [36m<button[31m
+          [33maria-pressed[31m=[32m"false"[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m待审[0m
+        [36m</button>[31m
+        [36m<button[31m
+          [33maria-pressed[31m=[32m"false"[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m已同意[0m
+        [36m</button>[31m
+        [36m<button[31m
+          [33maria-pressed[31m=[32m"false"[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m已驳回[0m
+        [36m</button>[31m
+      [36m</nav>[31m
+      [36m<section[31m
+        [33maria-label[31m=[32m"approval-list"[31m
+      [36m>[31m
+        [36m<ul>[31m
+          [36m<li>[31m
+            [36m<button[31m
+              [33mclass[31m=[32m"picked"[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [0m季度采购预算追加 #001[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[31m
+          [36m</li>[31m
+          [36m<li>[31m
+            [36m<button[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [0m差旅报销补充审批 #002[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[31m
+          [36m</li>[31m
+          [36m<li>[31m
+            [36m<button[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [0m服务器扩容申请 #004[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[31m
+          [36m</li>[31m
+        [36m</ul>[31m
+        [36m<button[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m加载更多[0m
+        [36m</button>[31m
+      [36m</section>[31m
+      [36m<section[31m
+        [33maria-label[31m=[32m"decision-form"[31m
+      [36m>[31m
+        [36m<h2>[31m
+          [0m季度采购预算追加 #001[0m
+        [36m</h2>[31m
+        [36m<p>[31m
+          [0m申请人：[0m
+          [0m赵明远[0m
+          [0m · 当前优先级：[0m
+          [0m5[0m
+        [36m</p>[31m
+        [36m<label>[31m
+          [0m备注[0m
+          [36m<textarea[31m
+            [33mrows[31m=[32m"3"[31m
+          [36m/>[31m
+        [36m</label>[31m
+        [36m<div>[31m
+          [36m<button[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m同意[0m
+          [36m</button>[31m
+        [36m</div>[31m
+        [36m<label>[31m
+          [0m新优先级[0m
+          [36m<input[31m
+            [33maria-label[31m=[32m"priority"[31m
+            [33mvalue[31m=[32m"5"[31m
+          [36m/>[31m
+        [36m</label>[31m
+        [36m<button[31m
+          [33mtype[31m=[32m"button"[31m
+        [36m>[31m
+          [0m保存优先级[0m
+        [36m</button>[31m
+        [36m<p[31m
+          [33maria-live[31m=[32m"polite"[31m
+        [36m>[31m
+          [0m已按服务端最新数据保存[0m
+        [36m</p>[31m
+      [36m</section>[31m
+    [36m</main>[31m
+  [36m</div>[31m
+[36m</body>[31m
+
+Ignored nodes: comments, script, style
+[36m<html>[31m
+  [36m<head />[31m
+  [36m<body>[31m
+    [36m<div>[31m
+      [36m<main>[31m
+        [36m<h1>[31m
+          [0m审批台[0m
+        [36m</h1>[31m
+        [36m<nav[31m
+          [33maria-label[31m=[32m"status-filter"[31m
+        [36m>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"true"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m全部[0m
+          [36m</button>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"false"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m待审[0m
+          [36m</button>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"false"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m已同意[0m
+          [36m</button>[31m
+          [36m<button[31m
+            [33maria-pressed[31m=[32m"false"[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m已驳回[0m
+          [36m</button>[31m
+        [36m</nav>[31m
+        [36m<section[31m
+          [33maria-label[31m=[32m"approval-list"[31m
+        [36m>[31m
+          [36m<ul>[31m
+            [36m<li>[31m
+              [36m<button[31m
+                [33mclass[31m=[32m"picked"[31m
+                [33mtype[31m=[32m"button"[31m
+              [36m>[31m
+                [0m季度采购预算追加 #001[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[31m
+            [36m</li>[31m
+            [36m<li>[31m
+              [36m<button[31m
+                [33mtype[31m=[32m"button"[31m
+              [36m>[31m
+                [0m差旅报销补充审批 #002[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[31m
+            [36m</li>[31m
+            [36m<li>[31m
+              [36m<button[31m
+                [33mtype[31m=[32m"button"[31m
+              [36m>[31m
+                [0m服务器扩容申请 #004[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[31m
+            [36m</li>[31m
+          [36m</ul>[31m
+          [36m<button[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m加载更多[0m
+          [36m</button>[31m
+        [36m</section>[31m
+        [36m<section[31m
+          [33maria-label[31m=[32m"decision-form"[31m
+        [36m>[31m
+          [36m<h2>[31m
+            [0m季度采购预算追加 #001[0m
+          [36m</h2>[31m
+          [36m<p>[31m
+            [0m申请人：[0m
+            [0m赵明远[0m
+            [0m · 当前优先级：[0m
+            [0m5[0m
+          [36m</p>[31m
+          [36m<label>[31m
+            [0m备注[0m
+            [36m<textarea[31m
+              [33mrows[31m=[32m"3"[31m
+            [36m/>[31m
+          [36m</label>[31m
+          [36m<div>[31m
+            [36m<button[31m
+              [33mtype[31m=[32m"button"[31m
+            [36m>[31m
+              [0m同意[0m
+            [36m</button>[31m
+          [36m</div>[31m
+          [36m<label>[31m
+            [0m新优先级[0m
+            [36m<input[31m
+              [33maria-label[31m=[32m"priority"[31m
+              [33mvalue[31m=[32m"5"[31m
+            [36m/>[31m
+          [36m</label>[31m
+          [36m<button[31m
+            [33mtype[31m=[32m"button"[31m
+          [36m>[31m
+            [0m保存优先级[0m
+          [36m</button>[31m
+          [36m<p[31m
+            [33maria-live[31m=[32m"polite"[31m
+          [36m>[31m
+            [0m已按服务端最新数据保存[0m
+          [36m</p>[31m
+        [36m</section>[31m
+      [36m</main>[31m
+    [36m</div>[31m
+  [36m</body>[31m
+[36m</html>[31m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[1m[7m Failed Tests 1 [27m[22m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[31m[1m[7m FAIL [27m[22m[39m src/test/VersionConflict.spec.tsx[2m > [22m优先级更新与版本冲突[2m > [22m收到 409 时重新拉取列表并提示版本已更新
+[31m[1mTestingLibraryElementError[22m[39m: Unable to find role="alert"
+
+Ignored nodes: comments, script, style
+[36m<body>[39m
+  [36m<div>[39m
+    [36m<main>[39m
+      [36m<h1>[39m
+        [0m审批台[0m
+      [36m</h1>[39m
+      [36m<nav[39m
+        [33maria-label[39m=[32m"status-filter"[39m
+      [36m>[39m
+        [36m<button[39m
+          [33maria-pressed[39m=[32m"true"[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m全部[0m
+        [36m</button>[39m
+        [36m<button[39m
+          [33maria-pressed[39m=[32m"false"[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m待审[0m
+        [36m</button>[39m
+        [36m<button[39m
+          [33maria-pressed[39m=[32m"false"[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m已同意[0m
+        [36m</button>[39m
+        [36m<button[39m
+          [33maria-pressed[39m=[32m"false"[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m已驳回[0m
+        [36m</button>[39m
+      [36m</nav>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"approval-list"[39m
+      [36m>[39m
+        [36m<ul>[39m
+          [36m<li>[39m
+            [36m<button[39m
+              [33mclass[39m=[32m"picked"[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m季度采购预算追加 #001[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[39m
+          [36m</li>[39m
+          [36m<li>[39m
+            [36m<button[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m差旅报销补充审批 #002[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[39m
+          [36m</li>[39m
+          [36m<li>[39m
+            [36m<button[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m服务器扩容申请 #004[0m
+              [0m（[0m
+              [0mpending[0m
+              [0m·v[0m
+              [0m1[0m
+              [0m）[0m
+            [36m</button>[39m
+          [36m</li>[39m
+        [36m</ul>[39m
+        [36m<button[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m加载更多[0m
+        [36m</button>[39m
+      [36m</section>[39m
+      [36m<section[39m
+        [33maria-label[39m=[32m"decision-form"[39m
+      [36m>[39m
+        [36m<h2>[39m
+          [0m季度采购预算追加 #001[0m
+        [36m</h2>[39m
+        [36m<p>[39m
+          [0m申请人：[0m
+          [0m赵明远[0m
+          [0m · 当前优先级：[0m
+          [0m5[0m
+        [36m</p>[39m
+        [36m<label>[39m
+          [0m备注[0m
+          [36m<textarea[39m
+            [33mrows[39m=[32m"3"[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<div>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m同意[0m
+          [36m</button>[39m
+        [36m</div>[39m
+        [36m<label>[39m
+          [0m新优先级[0m
+          [36m<input[39m
+            [33maria-label[39m=[32m"priority"[39m
+            [33mvalue[39m=[32m"5"[39m
+          [36m/>[39m
+        [36m</label>[39m
+        [36m<button[39m
+          [33mtype[39m=[32m"button"[39m
+        [36m>[39m
+          [0m保存优先级[0m
+        [36m</button>[39m
+        [36m<p[39m
+          [33maria-live[39m=[32m"polite"[39m
+        [36m>[39m
+          [0m已按服务端最新数据保存[0m
+        [36m</p>[39m
+      [36m</section>[39m
+    [36m</main>[39m
+  [36m</div>[39m
+[36m</body>[39m
+
+Ignored nodes: comments, script, style
+[36m<html>[39m
+  [36m<head />[39m
+  [36m<body>[39m
+    [36m<div>[39m
+      [36m<main>[39m
+        [36m<h1>[39m
+          [0m审批台[0m
+        [36m</h1>[39m
+        [36m<nav[39m
+          [33maria-label[39m=[32m"status-filter"[39m
+        [36m>[39m
+          [36m<button[39m
+            [33maria-pressed[39m=[32m"true"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m全部[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33maria-pressed[39m=[32m"false"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m待审[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33maria-pressed[39m=[32m"false"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m已同意[0m
+          [36m</button>[39m
+          [36m<button[39m
+            [33maria-pressed[39m=[32m"false"[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m已驳回[0m
+          [36m</button>[39m
+        [36m</nav>[39m
+        [36m<section[39m
+          [33maria-label[39m=[32m"approval-list"[39m
+        [36m>[39m
+          [36m<ul>[39m
+            [36m<li>[39m
+              [36m<button[39m
+                [33mclass[39m=[32m"picked"[39m
+                [33mtype[39m=[32m"button"[39m
+              [36m>[39m
+                [0m季度采购预算追加 #001[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[39m
+            [36m</li>[39m
+            [36m<li>[39m
+              [36m<button[39m
+                [33mtype[39m=[32m"button"[39m
+              [36m>[39m
+                [0m差旅报销补充审批 #002[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[39m
+            [36m</li>[39m
+            [36m<li>[39m
+              [36m<button[39m
+                [33mtype[39m=[32m"button"[39m
+              [36m>[39m
+                [0m服务器扩容申请 #004[0m
+                [0m（[0m
+                [0mpending[0m
+                [0m·v[0m
+                [0m1[0m
+                [0m）[0m
+              [36m</button>[39m
+            [36m</li>[39m
+          [36m</ul>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m加载更多[0m
+          [36m</button>[39m
+        [36m</section>[39m
+        [36m<section[39m
+          [33maria-label[39m=[32m"decision-form"[39m
+        [36m>[39m
+          [36m<h2>[39m
+            [0m季度采购预算追加 #001[0m
+          [36m</h2>[39m
+          [36m<p>[39m
+            [0m申请人：[0m
+            [0m赵明远[0m
+            [0m · 当前优先级：[0m
+            [0m5[0m
+          [36m</p>[39m
+          [36m<label>[39m
+            [0m备注[0m
+            [36m<textarea[39m
+              [33mrows[39m=[32m"3"[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<div>[39m
+            [36m<button[39m
+              [33mtype[39m=[32m"button"[39m
+            [36m>[39m
+              [0m同意[0m
+            [36m</button>[39m
+          [36m</div>[39m
+          [36m<label>[39m
+            [0m新优先级[0m
+            [36m<input[39m
+              [33maria-label[39m=[32m"priority"[39m
+              [33mvalue[39m=[32m"5"[39m
+            [36m/>[39m
+          [36m</label>[39m
+          [36m<button[39m
+            [33mtype[39m=[32m"button"[39m
+          [36m>[39m
+            [0m保存优先级[0m
+          [36m</button>[39m
+          [36m<p[39m
+            [33maria-live[39m=[32m"polite"[39m
+          [36m>[39m
+            [0m已按服务端最新数据保存[0m
+          [36m</p>[39m
+        [36m</section>[39m
+      [36m</main>[39m
+    [36m</div>[39m
+  [36m</body>[39m
+[36m</html>[39m
+[90m [2m❯[22m Proxy.waitForWrapper node_modules/@testing-library/dom/dist/wait-for.js:[2m163:27[22m[39m
+[36m [2m❯[22m src/test/VersionConflict.spec.tsx:[2m45:11[22m[39m
+    [90m 43| [39m    [35mawait[39m user[33m.[39m[34mclick[39m(screen[33m.[39m[34mgetByRole[39m([32m"button"[39m[33m,[39m { name[33m:[39m [32m"保存优先级"[39m }…
+    [90m 44| [39m
+    [90m 45| [39m    [35mawait[39m [34mwaitFor[39m(() [33m=>[39m [34mexpect[39m(screen[33m.[39m[34mgetByRole[39m([32m"alert"[39m))[33m.[39m[34mtoHaveTextCo[39m…
+    [90m   | [39m          [31m^[39m
+    [90m 46| [39m    [90m// 冲突后必须重新拉列表，否则用户看到的还是旧数据，下次照样覆盖[39m
+    [90m 47| [39m    [35mawait[39m [34mwaitFor[39m(() [33m=>[39m [34mexpect[39m([34mgetCallLog[39m()[33m.[39mlistGets)[33m.[39m[34mtoBeGreaterThan[39m(…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m8 passed[39m[22m[90m (9)[39m
+[2m   Start at [22m 15:43:54
+[2m   Duration [22m 3.19s[2m (transform 117ms, setup 998ms, collect 596ms, tests 2.63s, environment 1.71s, prepare 356ms)[22m
+
+exit=1

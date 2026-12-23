@@ -1,0 +1,57 @@
+$ # 证据③ 幂等反例：参考解上去掉 decision_keys 唯一约束 + 先查逻辑
+$ python -m pytest tests/test_decision_idempotency.py -q
+..FFF..                                                                  [100%]
+================================== FAILURES ===================================
+______________________ test_decision_idempotent_same_key ______________________
+
+client = <httpx.AsyncClient object at 0x00000150E555A990>
+db = async_sessionmaker(class_='AsyncSession', bind=<sqlalchemy.ext.asyncio.engine.AsyncEngine object at 0x00000150E3EFEA10>, autoflush=True, expire_on_commit=False)
+
+    async def test_decision_idempotent_same_key(client, db):
+        """连点两次：只允许一行决策落库。"""
+        r1 = await _decide(client, "ap-0002", "key-dbl")
+        assert r1.status_code == 200, r1.text
+        r2 = await _decide(client, "ap-0002", "key-dbl")
+        assert r2.status_code == 200, r2.text
+>       assert await _decision_count(db) == 1, "同键两次请求产生了不止一条决策"
+E       AssertionError: 同键两次请求产生了不止一条决策
+E       assert 2 == 1
+
+tests\test_decision_idempotency.py:52: AssertionError
+________________ test_decision_replay_returns_same_decision_id ________________
+
+client = <httpx.AsyncClient object at 0x00000150E5625220>
+
+    async def test_decision_replay_returns_same_decision_id(client):
+        """重放不只是「别再建一条」，响应还必须把首次的 decision_id 带回来。"""
+        r1 = await _decide(client, "ap-0003", "key-replay")
+        r2 = await _decide(client, "ap-0003", "key-replay")
+        assert r1.status_code == 200 and r2.status_code == 200
+>       assert r1.json()["decision_id"] == r2.json()["decision_id"], "重放换了决策号，出账还是对不上"
+E       AssertionError: 重放换了决策号，出账还是对不上
+E       assert 'dec-0f7194754d69' == 'dec-f6d03d5421a2'
+E         
+E         - dec-f6d03d5421a2
+E         + dec-0f7194754d69
+
+tests\test_decision_idempotency.py:60: AssertionError
+___________________ test_decision_same_key_other_target_409 ___________________
+
+client = <httpx.AsyncClient object at 0x00000150E5626D70>
+
+    async def test_decision_same_key_other_target_409(client):
+        r1 = await _decide(client, "ap-0004", "key-cross")
+        assert r1.status_code == 200
+        r2 = await _decide(client, "ap-0005", "key-cross")
+>       assert r2.status_code == 409, f"同键换目标未被拒绝：{r2.status_code}"
+E       AssertionError: 同键换目标未被拒绝：200
+E       assert 200 == 409
+E        +  where 200 = <Response [200 OK]>.status_code
+
+tests\test_decision_idempotency.py:67: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_decision_idempotency.py::test_decision_idempotent_same_key
+FAILED tests/test_decision_idempotency.py::test_decision_replay_returns_same_decision_id
+FAILED tests/test_decision_idempotency.py::test_decision_same_key_other_target_409
+3 failed, 4 passed in 0.64s
+exit=1
