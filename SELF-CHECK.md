@@ -4,7 +4,7 @@
 状态：**题包完成；独立审计发现的 1 P1 + 2 P2 + 3 P3 已全部修复并重跑全链，冻结待交叉验证与放行**。放行前不建远程仓库、不 POST solution。
 
 死线：2026-12-26T01:21:28Z（bid 80762，`problem_assigned` 12-23 09:21 CST，72h 窗口）。
-被测行为提交：`b5838ac`（代码 + 测试 + 补丁 + 证据）；最终 HEAD 只在其上追加 `SELF-CHECK.md` 与重生成的 `MANIFEST.sha256`，`git diff b5838ac..HEAD --stat` 仅这两个文件，代码/测试/补丁零差异。
+被测行为提交：`74f1e3e`（代码 + 测试 + 补丁）；`b5838ac` 仅在其上更新 `EVIDENCE.md` 与 `evidence/` 输出，代码/测试零差异；最终 HEAD 只在其上追加 `SELF-CHECK.md` 与重生成的 `MANIFEST.sha256`（`git diff 74f1e3e..HEAD --stat` 仅这三处文档/证据）。
 
 ---
 
@@ -35,7 +35,7 @@ MANIFEST 从 git 索引 blob 哈希生成，与 `.gitattributes`（`* text eol=l
 
 ---
 
-## 2. 判分账（默认提交 `b5838ac` 的 fresh clone 上全部重跑）
+## 2. 判分账（默认提交 `74f1e3e` 的 fresh clone 上全部重跑；`b5838ac` 起代码/测试零差异）
 
 | 场景 | 命令 | 期望 | 实测（原始输出在 `evidence/`） |
 |---|---|---|---|
@@ -131,4 +131,4 @@ $ grep -rniE "占位|placeholder|lorem|TODO|FIXME" --exclude-dir=.git --exclude-
 | P2 | `solution-ref` / `alt-ref` / `evade-cursor` 三分支落后 baseline 19 个提交（merge-base `76b76a6`），缺全部 docs/evidence/MANIFEST；worktree `p19079-evade` 挂在旧 `solution-ref` | 删除三个旧分支与旧 worktree；交付/复现改为 baseline + 补丁（§3、§9） | `git branch` 只剩 `baseline`；fresh clone `git apply --check` 通过 |
 | P3 | `evidence/evasion/evasion-1-pytest.txt` 原存旧结果 `24 passed exit=0`，与 EVIDENCE §9 写的 `1 failed, 23 passed` 自相矛盾 | 全链重跑后重建全部 `evidence/`（14 份输出），evasion-1 实为 `1 failed, 23 passed in 1.23s` | §2 表 + `evidence/evasion/evasion-1-pytest.txt` |
 | P3 | `run.sh` 末尾 summary 重复两遍；无条件 `pip install` 与「无外网」矛盾；建库 psql 写死 5433/postgres，换 `APPROVALS_TEST_DSN` 不生效 | 重写：DSN 解析 host/port/user/pass/db（支持 percent-encode）、依赖已装则跳过 pip、psql 缺失告警继续、summary 一次 | fresh clone `bash verifier/run.sh` 基线 exit=1，summary 单行；DSN 解析用 `u%40x:p%3Aw@db.example:6543` 实测 |
-| P3 | `.gitignore` 漏 `*.tsbuildinfo`；SELF-CHECK 的 75/75、`340d86c` 过期 | 补 `*.tsbuildinfo`；本报告全部按 77 文件、`b5838ac` 重写 | 最终 HEAD fresh clone 77/77 |
+| P3 | `.gitignore` 漏 `*.tsbuildinfo`；SELF-CHECK 的 75/75、`340d86c` 过期 | 补 `*.tsbuildinfo`；本报告全部按 77 文件、`74f1e3e` 行为提交重写 | 最终 HEAD fresh clone 77/77 |
