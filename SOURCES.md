@@ -37,6 +37,9 @@ npm：`node_modules/<pkg>/package.json` 的 `license` 字段），不是凭记�
 | @testing-library/jest-dom | 6.6.3 | MIT |
 | @vitejs/plugin-react | 4.3.4 | MIT |
 | jsdom（dev） | 25.0.1 | MIT |
+| @types/react（dev，类型声明） | 18.3.33 | MIT |
+| @types/react-dom（dev，类型声明） | 18.3.7 | MIT |
+| @types/node（dev，类型声明） | 22.20.8 | MIT |
 
 ## 自写内容
 

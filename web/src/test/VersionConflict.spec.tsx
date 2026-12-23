@@ -43,8 +43,8 @@ describe("优先级更新与版本冲突", () => {
     await user.click(screen.getByRole("button", { name: "保存优先级" }));
 
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("版本已更新"));
-    // 冲突后必须重新拉列表，否则用户看到的还是旧数据，下次照样覆盖
-    await waitFor(() => expect(getCallLog().listGets).toBeGreaterThan(before));
+    // 冲突后必须重新拉列表（契约写的是「恰好一次」：多拉说明又触发了别的刷新路径）
+    await waitFor(() => expect(getCallLog().listGets).toBe(before + 1));
   });
 
   it("字段错误（422）展示服务端文案", async () => {

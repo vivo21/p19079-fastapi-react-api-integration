@@ -117,10 +117,17 @@ async def test_cursor_bound_to_filter_context(client):
 
 
 async def test_equal_created_at_rows_all_pageable(client):
-    """7 条 created_at 完全相同：排序必须靠 id 第二级把它们全翻出来。"""
+    """7 条 created_at 完全相同：排序必须靠 id 第二级把它们全翻出来。
+
+    不仅要 60 条不重不漏，整串顺序也必须是 created_at 倒序、并列时 id 倒序
+    （契约 C1 明文；只比集合会放过「并列按 id 升序」的错误实现）。
+    """
     collected = await _walk_all(client, limit=13)
     assert len(collected) == 60, "并列时间戳的行被跳过或重复"
     assert len(set(collected)) == 60
+    # 前 7 条种子共用基准时刻，其余时间严格递增 => 倒序为 60..8，再接并列 7..1
+    expected = [f"ap-{i:04d}" for i in range(60, 7, -1)] + [f"ap-{i:04d}" for i in range(7, 0, -1)]
+    assert collected == expected, "返回顺序不符合 created_at_desc,id_desc（并列时未按 id 倒序）"
 
 
 async def test_invalid_cursor_rejected_400(client):

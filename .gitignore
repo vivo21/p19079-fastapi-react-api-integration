@@ -7,3 +7,4 @@ evidence/raw/
 
 web/vite.config.ts.timestamp-*.mjs
 web/node_modules/.tmp/
+*.tsbuildinfo
