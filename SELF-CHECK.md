@@ -4,7 +4,7 @@
 状态：**题包完成；独立审计发现的 1 P1 + 2 P2 + 3 P3 已全部修复并重跑全链，冻结待交叉验证与放行**。放行前不建远程仓库、不 POST solution。
 
 死线：2026-12-26T01:21:28Z（bid 80762，`problem_assigned` 12-23 09:21 CST，72h 窗口）。
-被测行为提交：`74f1e3e`（代码 + 测试 + 补丁）；`b5838ac` 仅在其上更新 `EVIDENCE.md` 与 `evidence/` 输出，代码/测试零差异；最终 HEAD 只在其上追加 `SELF-CHECK.md` 与重生成的 `MANIFEST.sha256`（`git diff 74f1e3e..HEAD --stat` 仅这三处文档/证据）。
+被测行为提交：`74f1e3e`（代码 + 测试 + 补丁）。其后提交只动文档、证据与 MANIFEST（`b5838ac`：`EVIDENCE.md` + `evidence/`；以及 `SELF-CHECK.md`、`README.md` 的 DSN 说明一行、重生成的 `MANIFEST.sha256`），代码/测试/补丁零差异（`git diff 74f1e3e..HEAD --name-only` 可逐条核）。
 
 ---
 

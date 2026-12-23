@@ -30,4 +30,7 @@ bash verifier/run.sh
 - `git apply solution/api.patch solution/web.patch` 后：期望 `24 passed` + `9 passed`
 - `git apply alt/api.patch alt/web.patch` 后：期望 `24 passed` + `9 passed`
 
-环境版本与已知偏差见 EVIDENCE.md §10。
+换 PostgreSQL 地址或账号：`APPROVALS_TEST_DSN=postgresql+asyncpg://user:pass@host:port/db bash verifier/run.sh`
+（建库的 host / port / user / 密码 / 库名都从该 DSN 解析；装有 `psql` 时自动建库，否则跳过建库步骤）。
+
+环境版本与已知偏差见 EVIDENCE.md §10；审计后修复记录见 SELF-CHECK.md §10。
