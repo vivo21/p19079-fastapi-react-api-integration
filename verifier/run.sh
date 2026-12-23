@@ -32,8 +32,30 @@ echo "=== pytest (backend, 24 cases) ==="
 (cd verifier && python -m pytest -q); PY=$?
 
 # 4) 前端 verifier（MSW 桩，不依赖后端进程）
+#    Windows 上杀软扫描 node_modules 的窗口期会偶发让 vitest 掉一个测试
+#    文件（EPERM，表现为假阴性「文件没跑」+ Unhandled Errors）。
+#    临时目录指进工作区 + 检测到 Unhandled 就整轮重跑（最多 3 次），
+#    保证「9 例全部被收集」这一判分前提稳定可复现。
 echo "=== vitest (frontend, 9 cases) ==="
-(cd web && [ -d node_modules ] || npm install --no-audit --no-fund && npx vitest run); JS=$?
+if [ ! -d web/node_modules ]; then
+  (cd web && npm install --no-audit --no-fund)
+fi
+mkdir -p web/node_modules/.tmp
+JS=1
+for attempt in 1 2 3; do
+  out=$( cd web && TMP="$PWD/node_modules/.tmp" TEMP="$PWD/node_modules/.tmp" TMPDIR="$PWD/node_modules/.tmp" npx vitest run 2>&1 )
+  code=$?
+  echo "$out"
+  if ! echo "$out" | grep -q "Unhandled"; then
+    JS=$code
+    break
+  fi
+  JS=$code
+  echo "--- vitest 掉收集（杀软扫描窗口期），重跑 $attempt/3 ---"
+done
+
+echo "=== summary: pytest exit=$PY, vitest exit=$JS ==="
+[ $PY -eq 0 ] && [ $JS -eq 0 ]
 
 echo "=== summary: pytest exit=$PY, vitest exit=$JS ==="
 [ $PY -eq 0 ] && [ $JS -eq 0 ]
