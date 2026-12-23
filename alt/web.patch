@@ -96,10 +96,10 @@ index 030ae28..b6b2de2 100644
 +  return apiFetch(`/approvals/${approvalId}`, "PATCH", withHeaders({ "If-Match": String(ifMatch) }), payload);
  }
 diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionForm.tsx
-index 6d9f9c9..0f00d98 100644
+index 6d9f9c9..ebfaed4 100644
 --- a/web/src/components/DecisionForm.tsx
 +++ b/web/src/components/DecisionForm.tsx
-@@ -1,6 +1,6 @@
+@@ -1,31 +1,46 @@
 -import { useState } from "react";
 -import { useMutation } from "@tanstack/react-query";
 -import { fetchApprovals, submitDecision, updateApproval } from "../api/approvals";
@@ -109,8 +109,8 @@ index 6d9f9c9..0f00d98 100644
  import { ApiError, type Approval } from "../api/types";
  
  interface Props {
-@@ -8,24 +8,40 @@ interface Props {
-   onRefreshList: () => void;
+   approval: Approval;
+-  onRefreshList: () => void;
  }
  
 -/** 决策与优先级编辑面板。
@@ -157,7 +157,7 @@ index 6d9f9c9..0f00d98 100644
      },
      onError: (err: unknown) => {
        setNotice(null);
-@@ -34,13 +50,20 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+@@ -34,13 +49,20 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
    });
  
    const patch = useMutation({
@@ -180,7 +180,7 @@ index 6d9f9c9..0f00d98 100644
        setError(err instanceof ApiError && err.serverMessage ? err.serverMessage : "保存失败，请重试");
      },
    });
-@@ -56,7 +79,11 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+@@ -56,7 +78,11 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
          <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
        </label>
        <div>
@@ -193,7 +193,7 @@ index 6d9f9c9..0f00d98 100644
            同意
          </button>
        </div>
-@@ -64,7 +91,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+@@ -64,7 +90,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
          新优先级
          <input value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="priority" />
        </label>
