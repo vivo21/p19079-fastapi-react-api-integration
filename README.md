@@ -30,4 +30,4 @@ bash verifier/run.sh
 - `git apply solution/api.patch solution/web.patch` 后：期望 `24 passed` + `9 passed`
 - `git apply alt/api.patch alt/web.patch` 后：期望 `24 passed` + `9 passed`
 
-环境版本与已知偏差见 EVIDENCE.md §9。
+环境版本与已知偏差见 EVIDENCE.md §10。

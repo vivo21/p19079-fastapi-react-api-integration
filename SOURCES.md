@@ -3,7 +3,7 @@
 许可证逐条从安装现场的包元数据读出（Python：`importlib.metadata`；
 npm：`node_modules/<pkg>/package.json` 的 `license` 字段），不是凭记忆填写。
 投标提案里写「均 MIT」，实测有 4 个依赖是 BSD-3-Clause / Apache-2.0 / PSF 组合，
-本文件按实测结果为准（差异已在 EVIDENCE.md §8 说明）。
+本文件按实测结果为准（差异已在 EVIDENCE.md §10 说明）。
 
 ## 后端运行时与测试依赖（api/requirements.txt 锁定版本）
 
@@ -45,7 +45,7 @@ npm：`node_modules/<pkg>/package.json` 的 `license` 字段），不是凭记�
   均为本单受托方原创，无第三方代码复制。
 - 界面样式：仅内联少量 CSS，无外部样式库；无图标资源（不引外部图片）。
 - 数据：api/seed.py 与 verifier 种子全部合成（SEED=20261222），
-  申请人姓名是虚构的中文占位名，不含真实企业或个人数据。
+  申请人姓名是虚构的中文人名，不含真实企业或个人数据。
 
 ## 授权声明
 

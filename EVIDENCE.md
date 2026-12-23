@@ -157,7 +157,36 @@ alt 与参考解走完全不同的代码路径：
 
 ---
 
-## 8. 三类规避实现（AC4 区分度）
+## 8. 独立启动（AC2：环境能独立启动并稳定复现）
+
+全新空库 `approvals_boot`（不是 verifier 用的 approvals_test）上走完整启动链：
+
+```
+$ alembic upgrade head
+INFO  [alembic.runtime.migration] Running upgrade  -> 0001_initial, 初始表结构：approvals / decision_keys / decisions
+exit=0
+
+$ python seed.py
+seeded 60 approvals (SEED=20261222), 7 sharing one created_at
+exit=0
+```
+
+随后 `python -m uvicorn app.main:app --port 8010` 启动，`GET /api/v1/approvals?limit=3`
+返回 200 与真实种子数据（`ap-0060` 起倒序）。见 `evidence/8_independent_boot.txt`、
+`evidence/8b_uvicorn_log.txt`。
+
+启动过程发现并修复了两个真实缺陷（修复在基线代码里，不影响判分账目）：
+
+1. `alembic.ini` 原带中文注释：zh-CN Windows 上 configparser 按 gbk 解码直接
+   `UnicodeDecodeError`，迁移无法运行 → 已改纯 ASCII；
+2. `seed.py` 原用包内相对导入：`python seed.py` 直接 `ImportError` → 已改绝对导入。
+
+前端 `npm run dev -- --port 5180` 走 vite 代理 `/api → 127.0.0.1:8010`（见
+`web/vite.config.ts`），联调路径为文档化说明，vitest 已用 MSW 桩覆盖同契约。
+
+---
+
+## 9. 三类规避实现（AC4 区分度）
 
 每类都在参考解上打一个 diff，只破坏一处，其余正确实现照搬。
 补丁与对应输出在 `evidence/evasion/` 下。
@@ -205,7 +234,7 @@ exit=1
 
 ---
 
-## 9. 版本说明（诚实记录）
+## 10. 版本说明（诚实记录）
 
 提案写「pytest 8.x、vitest 3.x」，实测环境实际为：
 
