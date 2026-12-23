@@ -2,22 +2,18 @@ diff --git a/web/src/App.tsx b/web/src/App.tsx
 index da4be3d..a954a57 100644
 --- a/web/src/App.tsx
 +++ b/web/src/App.tsx
-@@ -33,9 +33,7 @@ export function App() {
-           ))}
-         </nav>
+@@ -35,5 +35,3 @@ export function App() {
          <ApprovalList status={status} onPick={setSelected} selectedId={selected?.id ?? null} />
 -        {selected && (
 -          <DecisionForm approval={selected} onRefreshList={() => client.invalidateQueries({ queryKey: ["approvals"] })} />
 -        )}
 +        {selected && <DecisionForm approval={selected} />}
        </main>
-     </QueryClientProvider>
-   );
 diff --git a/web/src/api/approvals.ts b/web/src/api/approvals.ts
 index 030ae28..b6b2de2 100644
 --- a/web/src/api/approvals.ts
 +++ b/web/src/api/approvals.ts
-@@ -1,20 +1,27 @@
+@@ -1,5 +1,7 @@
 -/** 接口层：三个端点的 fetch 封装。
 +/** 接口层（第二正确实现 alt）。
   *
@@ -28,9 +24,7 @@ index 030ae28..b6b2de2 100644
 + * 对外行为完全一致：决策带 Idempotency-Key（同一提交意图复用），
 + * 更新带 If-Match（客户端手上的 version）。
   */
- import { ApiError, type ApprovalStatus, type ListResponse } from "./types";
- 
- const BASE = "/api/v1";
+@@ -9,10 +11,15 @@ const BASE = "/api/v1";
  
 -async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 +function withHeaders(extra: Record<string, string>): Record<string, string> {
@@ -52,11 +46,7 @@ index 030ae28..b6b2de2 100644
 +  if (resp.status >= 400) throw new ApiError(resp.status, data);
 +  return data as T;
  }
- 
- export function fetchApprovals(params: {
-@@ -26,25 +33,31 @@ export function fetchApprovals(params: {
-   if (params.status) q.set("status", params.status);
-   if (params.cursor) q.set("cursor", params.cursor);
+@@ -28,3 +35,13 @@ export function fetchApprovals(params: {
    q.set("limit", String(params.limit ?? 20));
 -  return request<ListResponse>(`/approvals?${q.toString()}`);
 +  return apiFetch<ListResponse>(`/approvals?${q.toString()}`, "GET", withHeaders({}));
@@ -71,9 +61,7 @@ index 030ae28..b6b2de2 100644
 +  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 +  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
  }
- 
- export function submitDecision(
-   approvalId: string,
+@@ -34,7 +51,5 @@ export function submitDecision(
    payload: { decision: "approved" | "rejected"; comment?: string },
 +  idempotencyKey: string,
  ): Promise<unknown> {
@@ -83,9 +71,7 @@ index 030ae28..b6b2de2 100644
 -  });
 +  return apiFetch(`/approvals/${approvalId}/decision`, "POST", withHeaders({ "Idempotency-Key": idempotencyKey }), payload);
  }
- 
- export function updateApproval(
-   approvalId: string,
+@@ -44,7 +59,5 @@ export function updateApproval(
    payload: { priority?: number; note?: string },
 +  ifMatch: number,
  ): Promise<unknown> {
@@ -99,7 +85,7 @@ diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionFo
 index 6d9f9c9..ebfaed4 100644
 --- a/web/src/components/DecisionForm.tsx
 +++ b/web/src/components/DecisionForm.tsx
-@@ -1,31 +1,46 @@
+@@ -1,4 +1,4 @@
 -import { useState } from "react";
 -import { useMutation } from "@tanstack/react-query";
 -import { fetchApprovals, submitDecision, updateApproval } from "../api/approvals";
@@ -107,8 +93,7 @@ index 6d9f9c9..ebfaed4 100644
 +import { useMutation, useQueryClient } from "@tanstack/react-query";
 +import { newIdempotencyKey, submitDecision, updateApproval } from "../api/approvals";
  import { ApiError, type Approval } from "../api/types";
- 
- interface Props {
+@@ -7,12 +7,14 @@ interface Props {
    approval: Approval;
 -  onRefreshList: () => void;
  }
@@ -129,8 +114,7 @@ index 6d9f9c9..ebfaed4 100644
 +export function DecisionForm({ approval }: Props) {
 +  const queryClient = useQueryClient();
    const [comment, setComment] = useState("");
-   const [priority, setPriority] = useState(String(approval.priority));
-   const [error, setError] = useState<string | null>(null);
+@@ -21,9 +23,22 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
    const [notice, setNotice] = useState<string | null>(null);
 +  const [submitted, setSubmitted] = useState(false);
 +  const [localVersion, setLocalVersion] = useState(approval.version);
@@ -155,11 +139,7 @@ index 6d9f9c9..ebfaed4 100644
 -      onRefreshList();
 +      queryClient.invalidateQueries({ queryKey: ["approvals"] });
      },
-     onError: (err: unknown) => {
-       setNotice(null);
-@@ -34,13 +49,20 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
-   });
- 
+@@ -36,5 +51,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
    const patch = useMutation({
 -    mutationFn: () => updateApproval(approval.id, { priority: Number(priority) }),
 -    onSuccess: () => {
@@ -169,8 +149,7 @@ index 6d9f9c9..ebfaed4 100644
 +      const v = (resp as { version?: number } | null)?.version;
 +      if (typeof v === "number") setLocalVersion(v);
        setNotice("优先级已保存");
-     },
-     onError: (err: unknown) => {
+@@ -43,2 +60,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
        setNotice(null);
 +      if (err instanceof ApiError && err.status === 409) {
 +        setError("版本已更新，请核对最新数据后重试");
@@ -178,11 +157,7 @@ index 6d9f9c9..ebfaed4 100644
 +        return;
 +      }
        setError(err instanceof ApiError && err.serverMessage ? err.serverMessage : "保存失败，请重试");
-     },
-   });
-@@ -56,7 +78,11 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
-         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
-       </label>
+@@ -58,3 +80,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
        <div>
 -        <button type="button" onClick={() => decision.mutate()}>
 +        <button
@@ -191,14 +166,8 @@ index 6d9f9c9..ebfaed4 100644
 +          onClick={() => decision.mutate()}
 +        >
            同意
-         </button>
-       </div>
-@@ -64,7 +90,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
-         新优先级
-         <input value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="priority" />
+@@ -66,3 +92,3 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
        </label>
 -      <button type="button" onClick={() => patch.mutate()}>
 +      <button type="button" disabled={patch.isPending} onClick={() => patch.mutate()}>
          保存优先级
-       </button>
-       {error && <p role="alert">{error}</p>}
