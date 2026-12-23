@@ -1,0 +1,204 @@
+diff --git a/web/src/App.tsx b/web/src/App.tsx
+index da4be3d..a954a57 100644
+--- a/web/src/App.tsx
++++ b/web/src/App.tsx
+@@ -33,9 +33,7 @@ export function App() {
+           ))}
+         </nav>
+         <ApprovalList status={status} onPick={setSelected} selectedId={selected?.id ?? null} />
+-        {selected && (
+-          <DecisionForm approval={selected} onRefreshList={() => client.invalidateQueries({ queryKey: ["approvals"] })} />
+-        )}
++        {selected && <DecisionForm approval={selected} />}
+       </main>
+     </QueryClientProvider>
+   );
+diff --git a/web/src/api/approvals.ts b/web/src/api/approvals.ts
+index 030ae28..b6b2de2 100644
+--- a/web/src/api/approvals.ts
++++ b/web/src/api/approvals.ts
+@@ -1,20 +1,27 @@
+-/** 接口层：三个端点的 fetch 封装。
++/** 接口层（第二正确实现 alt）。
+  *
+- * 初始状态：只按第一轮联调时的理解写——列表用 cursor 翻页，
+- * 决策 POST 不带任何去重头，PATCH 不带版本头。
++ * 与参考解的差别只在代码路径：统一走 apiFetch 辅助函数、
++ * 幂等键用 crypto.getRandomValues 手拼 UUID、头通过 withHeaders 合并。
++ * 对外行为完全一致：决策带 Idempotency-Key（同一提交意图复用），
++ * 更新带 If-Match（客户端手上的 version）。
+  */
+ import { ApiError, type ApprovalStatus, type ListResponse } from "./types";
+ 
+ const BASE = "/api/v1";
+ 
+-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
++function withHeaders(extra: Record<string, string>): Record<string, string> {
++  return { "Content-Type": "application/json", ...extra };
++}
++
++async function apiFetch<T>(path: string, method: string, headers: Record<string, string>, body?: unknown): Promise<T> {
+   const resp = await fetch(`${BASE}${path}`, {
+-    ...init,
+-    headers: { "Content-Type": "application/json", ...(init.headers ?? {}) },
++    method,
++    headers,
++    body: body === undefined ? undefined : JSON.stringify(body),
+   });
+-  const body = await resp.json().catch(() => null);
+-  if (!resp.ok) throw new ApiError(resp.status, body);
+-  return body as T;
++  const data = await resp.json().catch(() => null);
++  if (resp.status >= 400) throw new ApiError(resp.status, data);
++  return data as T;
+ }
+ 
+ export function fetchApprovals(params: {
+@@ -26,25 +33,31 @@ export function fetchApprovals(params: {
+   if (params.status) q.set("status", params.status);
+   if (params.cursor) q.set("cursor", params.cursor);
+   q.set("limit", String(params.limit ?? 20));
+-  return request<ListResponse>(`/approvals?${q.toString()}`);
++  return apiFetch<ListResponse>(`/approvals?${q.toString()}`, "GET", withHeaders({}));
++}
++
++/** 用 crypto.getRandomValues 手拼 v4 形状字符串，不依赖 randomUUID。 */
++export function newIdempotencyKey(): string {
++  const bytes = new Uint8Array(16);
++  crypto.getRandomValues(bytes);
++  bytes[6] = (bytes[6] & 0x0f) | 0x40;
++  bytes[8] = (bytes[8] & 0x3f) | 0x80;
++  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
++  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+ }
+ 
+ export function submitDecision(
+   approvalId: string,
+   payload: { decision: "approved" | "rejected"; comment?: string },
++  idempotencyKey: string,
+ ): Promise<unknown> {
+-  return request(`/approvals/${approvalId}/decision`, {
+-    method: "POST",
+-    body: JSON.stringify(payload),
+-  });
++  return apiFetch(`/approvals/${approvalId}/decision`, "POST", withHeaders({ "Idempotency-Key": idempotencyKey }), payload);
+ }
+ 
+ export function updateApproval(
+   approvalId: string,
+   payload: { priority?: number; note?: string },
++  ifMatch: number,
+ ): Promise<unknown> {
+-  return request(`/approvals/${approvalId}`, {
+-    method: "PATCH",
+-    body: JSON.stringify(payload),
+-  });
++  return apiFetch(`/approvals/${approvalId}`, "PATCH", withHeaders({ "If-Match": String(ifMatch) }), payload);
+ }
+diff --git a/web/src/components/DecisionForm.tsx b/web/src/components/DecisionForm.tsx
+index 6d9f9c9..0f00d98 100644
+--- a/web/src/components/DecisionForm.tsx
++++ b/web/src/components/DecisionForm.tsx
+@@ -1,6 +1,6 @@
+-import { useState } from "react";
+-import { useMutation } from "@tanstack/react-query";
+-import { fetchApprovals, submitDecision, updateApproval } from "../api/approvals";
++import { useEffect, useState } from "react";
++import { useMutation, useQueryClient } from "@tanstack/react-query";
++import { newIdempotencyKey, submitDecision, updateApproval } from "../api/approvals";
+ import { ApiError, type Approval } from "../api/types";
+ 
+ interface Props {
+@@ -8,24 +8,40 @@ interface Props {
+   onRefreshList: () => void;
+ }
+ 
+-/** 决策与优先级编辑面板。
++/** 决策与优先级编辑面板（第二正确实现 alt）。
+  *
+- * 初始状态（第 2、3 轮反馈后仍未修）：
+- * - 提交决策不带任何去重信息，连点两次就是两次请求；
+- * - 改优先级不带版本信息，冲突只会弹一句通用报错，也不重新拉列表。
++ * 行为契约与参考解一致，实现路径不同：
++ * - 幂等键存在 state 里（换审批单时在 effect 里重造），不是 useRef；
++ * - 提交防连点靠 isPending + submitted 双闸；
++ * - 409 冲突时组件自己拿 useQueryClient 失效列表查询，
++ *   不经过父组件传来的 onRefreshList。
+  */
+-export function DecisionForm({ approval, onRefreshList }: Props) {
++export function DecisionForm({ approval }: Props) {
++  const queryClient = useQueryClient();
+   const [comment, setComment] = useState("");
+   const [priority, setPriority] = useState(String(approval.priority));
+   const [error, setError] = useState<string | null>(null);
+   const [notice, setNotice] = useState<string | null>(null);
++  const [submitted, setSubmitted] = useState(false);
++  const [localVersion, setLocalVersion] = useState(approval.version);
++  const [idemKey, setIdemKey] = useState(() => newIdempotencyKey());
++
++  // 换审批单 = 新提交意图：重造键并解除「已提交」闸
++  useEffect(() => {
++    setIdemKey(newIdempotencyKey());
++    setSubmitted(false);
++    setError(null);
++    setNotice(null);
++    setLocalVersion(approval.version);
++  }, [approval.id, approval.version]);
+ 
+   const decision = useMutation({
+-    mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }),
++    mutationFn: () => submitDecision(approval.id, { decision: "approved", comment }, idemKey),
+     onSuccess: () => {
+       setError(null);
++      setSubmitted(true);
+       setNotice("决策已提交");
+-      onRefreshList();
++      queryClient.invalidateQueries({ queryKey: ["approvals"] });
+     },
+     onError: (err: unknown) => {
+       setNotice(null);
+@@ -34,13 +50,20 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+   });
+ 
+   const patch = useMutation({
+-    mutationFn: () => updateApproval(approval.id, { priority: Number(priority) }),
+-    onSuccess: () => {
++    mutationFn: () => updateApproval(approval.id, { priority: Number(priority) }, localVersion),
++    onSuccess: (resp: unknown) => {
+       setError(null);
++      const v = (resp as { version?: number } | null)?.version;
++      if (typeof v === "number") setLocalVersion(v);
+       setNotice("优先级已保存");
+     },
+     onError: (err: unknown) => {
+       setNotice(null);
++      if (err instanceof ApiError && err.status === 409) {
++        setError("版本已更新，请核对最新数据后重试");
++        queryClient.invalidateQueries({ queryKey: ["approvals"] });
++        return;
++      }
+       setError(err instanceof ApiError && err.serverMessage ? err.serverMessage : "保存失败，请重试");
+     },
+   });
+@@ -56,7 +79,11 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+         <textarea value={comment} onChange={(e) => setComment(e.target.value)} rows={3} />
+       </label>
+       <div>
+-        <button type="button" onClick={() => decision.mutate()}>
++        <button
++          type="button"
++          disabled={decision.isPending || submitted}
++          onClick={() => decision.mutate()}
++        >
+           同意
+         </button>
+       </div>
+@@ -64,7 +91,7 @@ export function DecisionForm({ approval, onRefreshList }: Props) {
+         新优先级
+         <input value={priority} onChange={(e) => setPriority(e.target.value)} aria-label="priority" />
+       </label>
+-      <button type="button" onClick={() => patch.mutate()}>
++      <button type="button" disabled={patch.isPending} onClick={() => patch.mutate()}>
+         保存优先级
+       </button>
+       {error && <p role="alert">{error}</p>}

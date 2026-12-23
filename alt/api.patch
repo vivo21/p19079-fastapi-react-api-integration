@@ -1,0 +1,456 @@
+diff --git a/api/alembic/versions/0002_idem_unique.py b/api/alembic/versions/0002_idem_unique.py
+new file mode 100644
+index 0000000..b2e4c45
+--- /dev/null
++++ b/api/alembic/versions/0002_idem_unique.py
+@@ -0,0 +1,38 @@
++"""decision_keys 加唯一约束：幂等兜底
++
++Revision ID: 0002_idem_unique
++Revises: 0001_initial
++Create Date: 2026-12-22
++
++初始版本只有普通索引，同键可以重复入库（trajectory.md 第 2 轮）。
++这一版把索引换成唯一约束：常规双击由服务层的行锁 + 先查后写拦下，
++跨进程并发抢同一把键时由数据库兜底。
++"""
++from __future__ import annotations
++
++from alembic import op
++import sqlalchemy as sa
++
++revision = "0002_idem_unique"
++down_revision = "0001_initial"
++branch_labels = None
++depends_on = None
++
++
++def upgrade() -> None:
++    # 已有脏数据（同键多行）时先保留最早一条，否则加约束会失败
++    op.execute(
++        """
++        DELETE FROM decision_keys a
++        USING decision_keys b
++        WHERE a.idem_key = b.idem_key
++          AND a.created_at > b.created_at
++        """
++    )
++    op.drop_index("ix_decision_keys_idem", table_name="decision_keys")
++    op.create_unique_constraint("uq_decision_keys_idem", "decision_keys", ["idem_key"])
++
++
++def downgrade() -> None:
++    op.drop_constraint("uq_decision_keys_idem", "decision_keys", type_="unique")
++    op.create_index("ix_decision_keys_idem", "decision_keys", ["idem_key"])
+diff --git a/api/app/models.py b/api/app/models.py
+index 0528aa0..4dc8ac8 100644
+--- a/api/app/models.py
++++ b/api/app/models.py
+@@ -51,8 +51,9 @@ class DecisionKey(Base):
+     )
+ 
+     __table_args__ = (
+-        # 初始 workspace 只有普通索引；参考解改为唯一约束（见 solution/api.patch）
+-        Index("ix_decision_keys_idem", "idem_key"),
++        # 参考解：唯一约束兜底跨审批单复用键的并发窗口；
++        # 常规双击场景由 create_decision 的行锁 + 先查后写拦下。
++        UniqueConstraint("idem_key", name="uq_decision_keys_idem"),
+     )
+ 
+ 
+diff --git a/api/app/routers/approvals.py b/api/app/routers/approvals.py
+index 2ed687e..a8611c7 100644
+--- a/api/app/routers/approvals.py
++++ b/api/app/routers/approvals.py
+@@ -1,8 +1,8 @@
+ """路由层：三个端点，路径与参数名严格按 openapi.yaml。
+ 
+-初始 workspace 的形态：Idempotency-Key 与 If-Match 作为可选头收下，
+-但都不参与判断（框架文档里它们是可选参数）。参考解把两者改为必填
+-（见 solution/api.patch）。
++参考解把 Idempotency-Key 与 If-Match 声明为必填 Header：缺头直接 422，
++框架自动生成的 OpenAPI 文档里它们也随之变成 required 参数，
++前端客户端生成器与后端实现因此不会再对不上。
+ """
+ from __future__ import annotations
+ 
+@@ -42,7 +42,7 @@ async def post_decision(
+     approval_id: str,
+     payload: DecisionIn,
+     request: Request,
+-    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
++    idempotency_key: str = Header(alias="Idempotency-Key"),
+     session: AsyncSession = Depends(get_session),
+     user: CurrentUser = Depends(get_current_user),
+     engine=Depends(get_engine),
+@@ -58,6 +58,8 @@ async def post_decision(
+     )
+     if result["kind"] == "not_found":
+         return JSONResponse(status_code=404, content={"error": "approval_not_found"})
++    if result["kind"] == "key_reused":
++        return JSONResponse(status_code=409, content={"error": "idempotency_key_reused"})
+     return result
+ 
+ 
+@@ -66,7 +68,7 @@ async def patch_approval(
+     approval_id: str,
+     payload: ApprovalPatchIn,
+     request: Request,
+-    if_match: str | None = Header(default=None, alias="If-Match"),
++    if_match: str = Header(alias="If-Match"),
+     session: AsyncSession = Depends(get_session),
+     user: CurrentUser = Depends(get_current_user),
+ ):
+@@ -79,6 +81,14 @@ async def patch_approval(
+         note=payload.note,
+         if_match=if_match,
+     )
+-    if result["kind"] == "not_found":
++    kind = result["kind"]
++    if kind == "not_found":
+         return JSONResponse(status_code=404, content={"error": "approval_not_found"})
++    if kind == "invalid_if_match":
++        return JSONResponse(status_code=422, content={"error": "invalid_if_match"})
++    if kind == "conflict":
++        return JSONResponse(
++            status_code=409,
++            content={"error": "version_conflict", "current_version": result["current_version"]},
++        )
+     return result["approval"]
+diff --git a/api/app/schemas.py b/api/app/schemas.py
+index c2036d0..ecf4da5 100644
+--- a/api/app/schemas.py
++++ b/api/app/schemas.py
+@@ -27,6 +27,7 @@ class ApprovalOut(BaseModel):
+ class ListOut(BaseModel):
+     items: list[ApprovalOut]
+     next_cursor: str | None
++    ordering: str
+ 
+ 
+ class DecisionIn(BaseModel):
+diff --git a/api/app/services/approvals.py b/api/app/services/approvals.py
+index 1d45b6a..7d8510d 100644
+--- a/api/app/services/approvals.py
++++ b/api/app/services/approvals.py
+@@ -1,18 +1,26 @@
+-"""审批单查询服务：列表分页、决策、更新。
+-
+-三个函数的对外行为对应 openapi.yaml。初始 workspace 的分页用偏移量游标，
+-决策不做幂等去重，更新不比对版本。
++"""审批单查询服务：列表分页、决策、更新（第二正确实现 alt）。
++
++与参考解的三处代码路径差异（行为契约完全一致）：
++- 列表：SQL 用 tuple 行值比较 `(created_at,id) < (?,?)`，不是 or_ 展开；
++- 决策：先向键表 `INSERT ... ON CONFLICT DO NOTHING` 抢占，
++  rowcount=0 说明键已存在（重放或跨目标复用），rowcount=1 才是首次；
++- 更新：`UPDATE ... WHERE id=? AND version=?` 看 rowcount 判断冲突，
++  不依赖「先读后比对」的窗口。
+ """
+ from __future__ import annotations
+ 
+ import datetime as dt
+ import uuid
+ 
+-from sqlalchemy import func, select
++from sqlalchemy import select, tuple_, update
++from sqlalchemy.dialects.postgresql import insert as pg_insert
+ from sqlalchemy.ext.asyncio import AsyncSession
+ 
+ from ..models import Approval, Decision, DecisionKey
+-from ..services.cursor import CursorError, decode_cursor, encode_cursor
++from ..settings import ORDERING
++from .cursor import CursorError, CursorPayload, decode_cursor, encode_cursor
++
++__all__ = ["list_approvals", "create_decision", "update_approval", "CursorError"]
+ 
+ 
+ async def list_approvals(
+@@ -22,27 +30,32 @@ async def list_approvals(
+     cursor: str | None,
+     limit: int,
+ ) -> dict:
+-    """按 created_at 倒序取一页。
++    """keyset 分页，条件写成行值比较。
+ 
+-    游标是偏移量：先取总数再按 offset 切页。
++    (created_at, id) < (游标行两键) 在倒序下就是「严格在后面」，
++    数据库按字典序比较，语义与 or_ 展开等价但写法不同。
+     """
++    after: CursorPayload | None = None
++    if cursor is not None:
++        after = decode_cursor(cursor, status)
++
+     stmt = select(Approval).order_by(Approval.created_at.desc(), Approval.id.desc())
+-    count_stmt = select(func.count()).select_from(Approval)
+     if status is not None:
+         stmt = stmt.where(Approval.status == status)
+-        count_stmt = count_stmt.where(Approval.status == status)
+-
+-    total = int((await session.execute(count_stmt)).scalar_one())
+-
+-    offset = 0
+-    if cursor is not None:
+-        offset = decode_cursor(cursor)
+-
+-    rows = (await session.execute(stmt.limit(limit).offset(offset))).scalars().all()
++    if after is not None:
++        stmt = stmt.where(
++            tuple_(Approval.created_at, Approval.id)
++            < tuple_(after.created_at, after.row_id)
++        )
+ 
+-    next_offset = offset + limit
+-    next_cursor = encode_cursor(next_offset) if next_offset < total else None
+-    return {"items": rows, "next_cursor": next_cursor}
++    rows = (await session.execute(stmt.limit(limit + 1))).scalars().all()
++    has_more = len(rows) > limit
++    page = list(rows[:limit])
++    next_cursor = None
++    if has_more and page:
++        last = page[-1]
++        next_cursor = encode_cursor(last.created_at, last.id, status)
++    return {"items": page, "next_cursor": next_cursor, "ordering": ORDERING}
+ 
+ 
+ async def create_decision(
+@@ -51,42 +64,76 @@ async def create_decision(
+     approval_id: str,
+     decision: str,
+     comment: str | None,
+-    idem_key: str | None,
++    idem_key: str,
+     engine,
+     now: dt.datetime,
+ ) -> dict:
+-    """建立一条决策。
++    """建立决策，按 Idempotency-Key 幂等（抢占式）。
+ 
+-    idem_key 收下但只落一条记录，不做去重也不做重放：连点两次就是两条记录、
+-    两个 decision_id（trajectory.md 第 2 轮的现象）。
++    唯一约束 + ON CONFLICT DO NOTHING 让「键是否首次」的判定原子完成，
++    不需要先查后写的行锁串行化；decision_id 在插入前先生成好，
++    重放时直接按键表里存的那条返回。
+     """
+-    approval = await session.get(Approval, approval_id)
++    decision_id = f"dec-{uuid.uuid4().hex[:12]}"
++    ins = (
++        pg_insert(DecisionKey)
++        .values(
++            id=f"key-{uuid.uuid4().hex[:12]}",
++            idem_key=idem_key,
++            approval_id=approval_id,
++            decision_id=decision_id,
++            created_at=now,
++        )
++        .on_conflict_do_nothing(index_elements=["idem_key"])
++    )
++    res = await session.execute(ins)
++
++    if res.rowcount == 0:
++        # 键已被占：本次没有写入任何行，直接读回旧记录即可（不必回滚），
++        # 区分「同目标重放」与「跨目标复用」
++        existing = (
++            await session.execute(select(DecisionKey).where(DecisionKey.idem_key == idem_key))
++        ).scalars().first()
++        if existing is None or existing.approval_id != approval_id:
++            return {"kind": "key_reused"}
++        row = (
++            await session.execute(select(Decision).where(Decision.id == existing.decision_id))
++        ).scalar_one_or_none()
++        approval = (
++            await session.execute(select(Approval).where(Approval.id == approval_id))
++        ).scalar_one_or_none()
++        return {
++            "kind": "ok",
++            "decision_id": existing.decision_id,
++            "approval_id": approval_id,
++            "decision": row.decision if row is not None else decision,
++            "version": approval.version if approval is not None else 1,
++        }
++
++    # 首次占键：再确认审批单存在（不存在则回滚，键记录一并作废）
++    approval = (
++        await session.execute(
++            select(Approval).where(Approval.id == approval_id).with_for_update()
++        )
++    ).scalar_one_or_none()
+     if approval is None:
++        await session.rollback()
+         return {"kind": "not_found"}
+ 
+-    row = Decision(
+-        id=f"dec-{uuid.uuid4().hex[:12]}",
+-        approval_id=approval_id,
+-        decision=decision,
+-        comment=comment,
+-        created_at=now,
++    session.add(
++        Decision(
++            id=decision_id,
++            approval_id=approval_id,
++            decision=decision,
++            comment=comment,
++            created_at=now,
++        )
+     )
+-    session.add(row)
+     approval = engine.apply_decision(approval, decision, now)
+-    if idem_key:
+-        session.add(
+-            DecisionKey(
+-                id=f"key-{uuid.uuid4().hex[:12]}",
+-                idem_key=idem_key,
+-                approval_id=approval_id,
+-                decision_id=row.id,
+-                created_at=now,
+-            )
+-        )
+     await session.commit()
+     return {
+         "kind": "ok",
+-        "decision_id": row.id,
++        "decision_id": decision_id,
+         "approval_id": approval.id,
+         "decision": decision,
+         "version": approval.version,
+@@ -99,24 +146,40 @@ async def update_approval(
+     approval_id: str,
+     priority: int | None,
+     note: str | None,
+-    if_match: str | None,
++    if_match: str,
+ ) -> dict:
+-    """改优先级/备注。
++    """改优先级/备注，乐观锁写成条件更新。
+ 
+-    version 只是被自增，从未参与写入判断（trajectory.md 第 3 轮：旧数据覆盖
+-    了新改动，前端还蒙在鼓里）。
++    version 不符时 UPDATE 匹配不到行（rowcount=0），再读一次当前 version
++    区分「单不存在」与「版本冲突」，冲突响应带回 current_version。
+     """
+-    approval = await session.get(Approval, approval_id)
+-    if approval is None:
+-        return {"kind": "not_found"}
++    try:
++        expected = int(if_match)
++    except (TypeError, ValueError):
++        return {"kind": "invalid_if_match"}
+ 
++    set_cols: dict = {}
+     if priority is not None:
+-        approval.priority = priority
++        set_cols["priority"] = priority
+     if note is not None:
+-        approval.note = note
+-    approval.version = approval.version + 1
+-    await session.commit()
+-    return {"kind": "ok", "approval": approval}
++        set_cols["note"] = note
+ 
++    res = await session.execute(
++        update(Approval)
++        .where(Approval.id == approval_id, Approval.version == expected)
++        .values(version=Approval.version + 1, **set_cols)
++    )
++    if res.rowcount == 0:
++        current = (
++            await session.execute(select(Approval.version).where(Approval.id == approval_id))
++        ).scalar_one_or_none()
++        await session.rollback()
++        if current is None:
++            return {"kind": "not_found"}
++        return {"kind": "conflict", "current_version": current}
+ 
+-__all__ = ["list_approvals", "create_decision", "update_approval", "CursorError"]
++    await session.commit()
++    approval = (
++        await session.execute(select(Approval).where(Approval.id == approval_id))
++    ).scalar_one()
++    return {"kind": "ok", "approval": approval}
+diff --git a/api/app/services/cursor.py b/api/app/services/cursor.py
+index c99de9f..ba0fa64 100644
+--- a/api/app/services/cursor.py
++++ b/api/app/services/cursor.py
+@@ -1,37 +1,65 @@
+-"""游标编解码。
++"""游标编解码（第二正确实现 alt）。
+ 
+-初始 workspace 的实现：把 cursor 存成偏移量（off:<n>）。这在没人新建数据时
+-完全正常，一旦翻页途中有人插入，后面的行整体后移，就会重复一条、漏一条
+-（见 trajectory.md 第 1 轮）。也不带筛选上下文，所以把 pending 下取得的
+-cursor 用到 approved 下不会被发现。
++与参考解（`ks1:` + base64url(JSON)）走完全不同的编码路径：
++`alt2:` + base64url("<epoch_us>|<id>|<status>")，载荷是竖线分隔的紧凑串，
++时间存 Unix 微秒（整数运算，避免浮点误差）而不是 ISO 字符串。
++
++分页语义与参考解一致——(created_at, id) 倒序 keyset、游标绑定筛选上下文，
++但编解码函数与 SQL 条件（tuple 行值比较，见 approvals.py）都是另一套代码。
+ """
+ from __future__ import annotations
+ 
++import base64
++import binascii
++import datetime as dt
+ from dataclasses import dataclass
+ 
+-PREFIX = "off:"
++PREFIX = "alt2:"
++_EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.timezone.utc)
++_MICRO = dt.timedelta(microseconds=1)
+ 
+ 
+ @dataclass(frozen=True)
+ class CursorError(Exception):
+     code: str
+ 
+-    def __str__(self) -> str:  # pragma: no cover - 只用于日志
++    def __str__(self) -> str:  # pragma: no cover
+         return self.code
+ 
+ 
+-def encode_cursor(offset: int) -> str:
+-    return f"{PREFIX}{offset}"
++@dataclass(frozen=True)
++class CursorPayload:
++    created_at: dt.datetime
++    row_id: str
++    status: str | None
++
+ 
++def encode_cursor(created_at: dt.datetime, row_id: str, status: str | None) -> str:
++    us = int((created_at - _EPOCH) // _MICRO)
++    body = f"{us}|{row_id}|{status or ''}".encode("utf-8")
++    return PREFIX + base64.urlsafe_b64encode(body).decode("ascii").rstrip("=")
+ 
+-def decode_cursor(cursor: str) -> int:
+-    """解析偏移量。格式不对时报 invalid_cursor。
+ 
+-    这里不校验筛选上下文：偏移量游标本身没有上下文可言。
++def decode_cursor(cursor: str, current_status: str | None) -> CursorPayload:
++    """解析紧凑串游标并校验筛选上下文。
++
++    上下文不符 = 前端跨筛选复用了游标：400 cursor_context_mismatch。
++    格式任何一处解析不动都算 invalid_cursor。
+     """
+     if not cursor.startswith(PREFIX):
+         raise CursorError("invalid_cursor")
+-    raw = cursor[len(PREFIX):]
+-    if not raw.isdigit():
+-        raise CursorError("invalid_cursor")
+-    return int(raw)
++    body = cursor[len(PREFIX):]
++    try:
++        padded = body + "=" * (-len(body) % 4)
++        raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
++        us_s, row_id, status = raw.split("|", 2)
++        us = int(us_s)
++        if not row_id:
++            raise ValueError("empty row id")
++    except (ValueError, binascii.Error, UnicodeDecodeError) as exc:
++        raise CursorError("invalid_cursor") from exc
++    created_at = _EPOCH + dt.timedelta(microseconds=us)
++    status_val = status if status else None
++    if status_val != current_status:
++        raise CursorError("cursor_context_mismatch")
++    return CursorPayload(created_at=created_at, row_id=row_id, status=status_val)
