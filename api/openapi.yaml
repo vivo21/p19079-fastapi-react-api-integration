@@ -1,0 +1,212 @@
+openapi: "3.1.0"
+info:
+  title: Approvals console API
+  version: "1.0.0"
+  description: >
+    本单唯一契约来源。字段名、错误码、状态码以本文件为准。
+    components.schemas 只声明必填字段（允许实现补充额外字段），
+    以便不同但都正确的实现能通过 verifier。
+servers:
+  - url: http://127.0.0.1:8010
+paths:
+  /api/v1/approvals:
+    get:
+      operationId: listApprovals
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [pending, approved, rejected]
+        - name: cursor
+          in: query
+          required: false
+          description: >
+            不透明游标，来自上一响应的 next_cursor。绑定产生它的筛选上下文：
+            把某个 status 下取得的 cursor 用到另一个 status 下必须 400，
+            错误码 cursor_context_mismatch。
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        "200":
+          description: 一页审批单
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Approval"
+                  next_cursor:
+                    type: [string, "null"]
+                  ordering:
+                    type: string
+                    const: created_at_desc,id_desc
+        "400":
+          description: cursor 与当前筛选上下文不符
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: 参数校验失败
+  /api/v1/approvals/{approval_id}/decision:
+    post:
+      operationId: createDecision
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 同一次提交意图（连点、重试）必须复用同一个键
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionRequest"
+      responses:
+        "200":
+          description: 决策已建立；同键重放返回与首次相同的结果
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionResult"
+        "404":
+          description: 审批单不存在
+        "409":
+          description: 同一个键已用在别的审批单上
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: 缺少 Idempotency-Key 或请求体校验失败
+  /api/v1/approvals/{approval_id}:
+    patch:
+      operationId: updateApproval
+      parameters:
+        - name: approval_id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: If-Match
+          in: header
+          required: true
+          description: 客户端手上的 version
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalUpdateRequest"
+      responses:
+        "200":
+          description: 更新成功，version 加 1
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Approval"
+        "404":
+          description: 审批单不存在
+        "409":
+          description: 版本冲突，拒绝写入
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConflictError"
+        "422":
+          description: 缺少 If-Match 或字段校验失败
+components:
+  schemas:
+    Approval:
+      type: object
+      required: [id, applicant, title, status, priority, version, created_at]
+      properties:
+        id:
+          type: string
+        applicant:
+          type: string
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected]
+        priority:
+          type: integer
+        note:
+          type: [string, "null"]
+        version:
+          type: integer
+        created_at:
+          type: string
+        decided_at:
+          type: [string, "null"]
+    DecisionRequest:
+      type: object
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [approved, rejected]
+        comment:
+          type: string
+    DecisionResult:
+      type: object
+      required: [decision_id, approval_id, decision, version]
+      properties:
+        decision_id:
+          type: string
+        approval_id:
+          type: string
+        decision:
+          type: string
+          enum: [approved, rejected]
+        version:
+          type: integer
+    ApprovalUpdateRequest:
+      type: object
+      minProperties: 1
+      properties:
+        priority:
+          type: integer
+          minimum: 1
+          maximum: 9
+        note:
+          type: string
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+    ConflictError:
+      type: object
+      required: [error, current_version]
+      properties:
+        error:
+          type: string
+          const: version_conflict
+        current_version:
+          type: integer
