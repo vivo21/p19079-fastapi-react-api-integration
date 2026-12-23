@@ -2,6 +2,9 @@
 
 7 条 created_at 完全相同，用来检验游标能否安全跨过排序键并列的行
 （TASK.md C1）。数据全部合成，不含真实企业或个人信息。
+
+运行方式：在 api/ 目录下 `python seed.py`（与 uvicorn app.main:app 同一工作目录）。
+用绝对导入而不是包内相对导入，这样不依赖把 api/ 本身做成包。
 """
 from __future__ import annotations
 
@@ -9,9 +12,8 @@ import asyncio
 import datetime as dt
 import random
 
-from .db import SessionLocal, engine
-from .models import Approval
-from .settings import database_url  # noqa: F401  # 便于排障时确认连接来源
+from app.db import SessionLocal, engine  # noqa: F401  # engine 便于排障时确认连接来源
+from app.models import Approval
 
 SEED = 20261222
 APPLICANTS = ["赵明远", "林思彤", "陈启航"]
