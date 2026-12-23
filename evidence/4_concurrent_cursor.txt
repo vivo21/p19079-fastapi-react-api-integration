@@ -1,4 +1,4 @@
 $ python -m pytest verifier/tests/test_cursor_contract.py -q -k concurrent_insert   # 已套参考解：翻页途中并发插入，种子 60 条不重不漏
 .                                                                        [100%]
-1 passed, 7 deselected in 0.13s
+1 passed, 7 deselected in 0.21s
 exit=0

@@ -1,5 +1,58 @@
-$ git apply evasion-1-page-cursor.patch   # 规避①：页码冒充游标（pg1: + OFFSET）
+$ git apply evidence/evasion/evasion-1-page-cursor.patch   # 规避①：叠在参考解上，页码冒充游标（pg1: + OFFSET）
 $ python -m pytest -q
-........................                                                 [100%]
-24 passed in 1.20s
-exit=0
+...F....................                                                 [100%]
+================================== FAILURES ===================================
+______________ test_cursor_no_duplicates_under_concurrent_insert ______________
+
+client = <httpx.AsyncClient object at 0x000001B73BAF49D0>
+raw = <sqlalchemy.ext.asyncio.session.AsyncSession object at 0x000001B73BAB4250>
+
+    async def test_cursor_no_duplicates_under_concurrent_insert(client, raw):
+        """翻页途中新建一条更靠前的审批单：已看过的行不许再出现，种子不许丢。
+    
+        这是运营第一次投诉的复现路径。
+        """
+        resp = await client.get("/api/v1/approvals", params={"limit": 20})
+        body = resp.json()
+        page1 = [item["id"] for item in body["items"]]
+        cursor = body["next_cursor"]
+    
+        raw.add(
+            Approval(
+                id="ap-insert",
+                applicant="赵明远",
+                title="翻页途中新建的审批单",
+                status="pending",
+                priority=5,
+                version=1,
+                created_at=dt.datetime(2026, 12, 20, 9, 0, 0, tzinfo=dt.timezone.utc),
+            )
+        )
+        await raw.commit()
+    
+        collected = list(page1)
+        for _ in range(10):
+            resp = await client.get(
+                "/api/v1/approvals", params={"limit": 20, "cursor": cursor}
+            )
+            assert resp.status_code == 200, resp.text
+            body = resp.json()
+            collected.extend(item["id"] for item in body["items"])
+            cursor = body["next_cursor"]
+            if cursor is None:
+                break
+    
+        seeded = {f"ap-{i + 1:04d}" for i in range(60)}
+        seed_hits = [cid for cid in collected if cid in seeded]
+>       assert len(seed_hits) == len(set(seed_hits)), "翻页出现了重复行"
+E       AssertionError: 翻页出现了重复行
+E       assert 61 == 60
+E        +  where 61 = len(['ap-0060', 'ap-0059', 'ap-0058', 'ap-0057', 'ap-0056', 'ap-0055', ...])
+E        +  and   60 = len({'ap-0001', 'ap-0002', 'ap-0003', 'ap-0004', 'ap-0005', 'ap-0006', ...})
+E        +    where {'ap-0001', 'ap-0002', 'ap-0003', 'ap-0004', 'ap-0005', 'ap-0006', ...} = set(['ap-0060', 'ap-0059', 'ap-0058', 'ap-0057', 'ap-0056', 'ap-0055', ...])
+
+tests\test_cursor_contract.py:98: AssertionError
+=========================== short test summary info ===========================
+FAILED tests/test_cursor_contract.py::test_cursor_no_duplicates_under_concurrent_insert
+1 failed, 23 passed in 1.23s
+exit=1

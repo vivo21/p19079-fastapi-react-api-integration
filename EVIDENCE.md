@@ -17,7 +17,7 @@ $ python -m pytest -q   # 工作区 = 初始 workspace（未套任何补丁）
 `test_etag_conflict.py` 6 例 + `test_openapi_schema_matches.py` 3 例：
 
 ```
-11 failed, 13 passed in 1.28s
+11 failed, 13 passed in 1.25s
 exit=1
 ```
 
@@ -54,15 +54,20 @@ exit=1
 ```
 $ git apply solution/api.patch solution/web.patch
 $ python -m pytest -q
-24 passed in 1.09s
+24 passed in 1.07s
 exit=0
 
 $ npx vitest run
 Tests  9 passed (9)
 exit=0
+
+$ npm run build   # tsc -b && vite build，0 个 TS 错误
+✓ built in 806ms
+exit=0
 ```
 
-原始输出见 `evidence/2_solution_pytest.txt`、`evidence/2_solution_vitest.txt`。
+原始输出见 `evidence/2_solution_pytest.txt`、`evidence/2_solution_vitest.txt`、
+`evidence/9_build_types.txt`（基线与 alt 的构建输出同文件）。
 
 ---
 
@@ -100,6 +105,10 @@ exit=0
 翻页途中新建一条更靠前的审批单，翻完全部 4 页后，
 种子 60 个 id 无重复且全部出现（`seed_hits` 去重数等于原数）。
 
+同一文件里的 `test_equal_created_at_rows_all_pageable` 另做全序断言：60 条依次等于
+`ap-0060..ap-0008` 再接并列的 `ap-0007..ap-0001`，锁住 `created_at desc, id desc`
+（并列时间戳按 id 倒序）。
+
 原始输出见 `evidence/4_concurrent_cursor.txt`。
 
 ---
@@ -113,7 +122,7 @@ exit=0
 409 冲突用例断言：
 
 - 界面出现「版本已更新」文案
-- `getCallLog().listGets` 增加（重取 1 次列表）
+- `getCallLog().listGets` 恰好 +1（契约要求冲突后只重取一次列表，断言为 `toBe(before + 1)`）
 
 ---
 
@@ -121,7 +130,7 @@ exit=0
 
 ```
 $ python -m pytest verifier/tests/test_openapi_schema_matches.py -q
-3 passed in 0.32s
+3 passed in 0.30s
 exit=0
 ```
 
@@ -144,6 +153,10 @@ exit=0
 $ npx vitest run
 Tests  9 passed (9)
 exit=0
+
+$ npm run build
+✓ built in 802ms
+exit=0
 ```
 
 alt 与参考解走完全不同的代码路径：
@@ -153,7 +166,10 @@ alt 与参考解走完全不同的代码路径：
   不是先查后写
 - 更新：`UPDATE ... WHERE version = ?` 看 rowcount，不是先读后比对
 
-原始输出见 `evidence/7_alt_pytest.txt`、`evidence/7_alt_vitest.txt`。
+alt 的 `DecisionForm` 去掉了未使用的 `onRefreshList` 属性声明（组件自己用
+`useQueryClient` 失效查询），`npm run build` 0 个 TS 错误。
+
+原始输出见 `evidence/7_alt_pytest.txt`、`evidence/7_alt_vitest.txt`、`evidence/9_build_types.txt`。
 
 ---
 
@@ -174,6 +190,10 @@ exit=0
 随后 `python -m uvicorn app.main:app --port 8010` 启动，`GET /api/v1/approvals?limit=3`
 返回 200 与真实种子数据（`ap-0060` 起倒序）。见 `evidence/8_independent_boot.txt`、
 `evidence/8b_uvicorn_log.txt`。
+
+参考解新增的 `0002_idem_unique` 迁移也在同一库上验证过：在已灌种子的 `approvals_boot`
+上执行 `alembic upgrade head`，从 `0001_initial` 升到 `0002_idem_unique`，exit=0
+（去重后建唯一约束，不破坏已有数据）。
 
 启动过程发现并修复了两个真实缺陷（修复在基线代码里，不影响判分账目）：
 
@@ -247,3 +267,9 @@ exit=1
 | PostgreSQL | 17.6 | 17.6 ✓ |
 
 `requirements.txt` 与 `package.json` 均锁实测版本，不锁提案预估版本。
+
+放行前审计补修一项：`web/package.json` 的 devDependencies 补了三个类型声明
+`@types/react@18.3.33`、`@types/react-dom@18.3.7`、`@types/node@22.20.8`（均 MIT，
+读自 node_modules 元数据，已列入 `SOURCES.md`）。补之前 `npm run build`（`tsc -b`）
+在基线与两套解上都是 62 个 TS 错；补之后三棵树 `npm run build` 全部 0 错，
+原始输出见 `evidence/9_build_types.txt`。

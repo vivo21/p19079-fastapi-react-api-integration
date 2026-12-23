@@ -1,22 +1,23 @@
-$ git apply evasion-2-fresh-key.patch   # 规避②：每次请求现造 Idempotency-Key
+$ git apply evidence/evasion/evasion-2-fresh-key.patch   # 规避②：叠在参考解上，每次请求现造 Idempotency-Key
 $ npx vitest run
 
-[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/deliverables/p19079-evade/web[39m
+[1m[7m[36m RUN [39m[27m[22m [36mv2.1.8 [39m[90mD:/ClawHunt/tmp/p19079_ev/web[39m
 
- [32m✓[39m src/test/ApprovalList.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 290[2mms[22m[39m
- [31m❯[39m src/test/DecisionSubmit.spec.tsx [2m([22m[2m3 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 661[2mms[22m[39m
-[31m   [31m×[31m 决策提交[2m > [22m提交带 Idempotency-Key，失败后重试必须复用同一把键[90m 222[2mms[22m[31m[39m
-[31m     → expected 'a6cb69d9-f149-4813-91ce-d1fc4bba0a05' to be '873a9a17-0d04-47bb-ad01-7b8452874356' // Object.is equality[39m
- [32m✓[39m src/test/VersionConflict.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 695[2mms[22m[39m
-   [33m[2m✓[22m[39m 优先级更新与版本冲突[2m > [22m保存优先级必须带 If-Match（手上那份的 version） [33m383[2mms[22m[39m
+ [32m✓[39m src/test/ApprovalList.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[90m 295[2mms[22m[39m
+ [32m✓[39m src/test/VersionConflict.spec.tsx [2m([22m[2m3 tests[22m[2m)[22m[33m 666[2mms[22m[39m
+   [33m[2m✓[22m[39m 优先级更新与版本冲突[2m > [22m保存优先级必须带 If-Match（手上那份的 version） [33m324[2mms[22m[39m
+ [31m❯[39m src/test/DecisionSubmit.spec.tsx [2m([22m[2m3 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[33m 713[2mms[22m[39m
+   [33m[2m✓[22m[39m 决策提交[2m > [22m连点两次同意只发一次请求 [33m324[2mms[22m[39m
+[31m   [31m×[31m 决策提交[2m > [22m提交带 Idempotency-Key，失败后重试必须复用同一把键[90m 219[2mms[22m[31m[39m
+[31m     → expected '9d4d4eb0-725e-4881-b4b1-84339989da2c' to be '9008a00c-7a05-45ab-a6f3-a5e7fe73ff3e' // Object.is equality[39m
 
 [31m⎯⎯⎯⎯⎯⎯⎯[1m[7m Failed Tests 1 [27m[22m⎯⎯⎯⎯⎯⎯⎯[39m
 
 [31m[1m[7m FAIL [27m[22m[39m src/test/DecisionSubmit.spec.tsx[2m > [22m决策提交[2m > [22m提交带 Idempotency-Key，失败后重试必须复用同一把键
-[31m[1mAssertionError[22m: expected 'a6cb69d9-f149-4813-91ce-d1fc4bba0a05' to be '873a9a17-0d04-47bb-ad01-7b8452874356' // Object.is equality[39m
+[31m[1mAssertionError[22m: expected '9d4d4eb0-725e-4881-b4b1-84339989da2c' to be '9008a00c-7a05-45ab-a6f3-a5e7fe73ff3e' // Object.is equality[39m
 
-Expected: [32m"873a9a17-0d04-47bb-ad01-7b8452874356"[39m
-Received: [31m"a6cb69d9-f149-4813-91ce-d1fc4bba0a05"[39m
+Expected: [32m"9[7m008a00c-7a05-45ab-a6f3-a5e7fe73ff3e[27m"[39m
+Received: [31m"9[7md4d4eb0-725e-4881-b4b1-84339989da2c[27m"[39m
 
 [36m [2m❯[22m src/test/DecisionSubmit.spec.tsx:[2m52:26[22m[39m
     [90m 50| [39m      [34mexpect[39m(p[33m.[39mkey)[33m.[39m[34mtoMatch[39m([36m/^[A-Za-z0-9_-]{6,}$/[39m)[33m;[39m
@@ -30,7 +31,6 @@ Received: [31m"a6cb69d9-f149-4813-91ce-d1fc4bba0a05"[39m
 
 [2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
 [2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m8 passed[39m[22m[90m (9)[39m
-[2m   Start at [22m 15:43:50
-[2m   Duration [22m 2.24s[2m (transform 117ms, setup 956ms, collect 592ms, tests 1.65s, environment 1.69s, prepare 400ms)[22m
-
+[2m   Start at [22m 17:07:32
+[2m   Duration [22m 2.09s[2m (transform 118ms, setup 930ms, collect 556ms, tests 1.67s, environment 1.56s, prepare 330ms)[22m
 exit=1

@@ -1,5 +1,5 @@
 $ git apply solution/api.patch solution/web.patch   # 参考解：先查后写+行锁 / If-Match 比对 / keyset(ks1:)
 $ python -m pytest -q
 ........................                                                 [100%]
-24 passed in 1.06s
+24 passed in 1.07s
 exit=0

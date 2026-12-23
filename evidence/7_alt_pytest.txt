@@ -1,5 +1,5 @@
 $ git apply alt/api.patch alt/web.patch   # 第二正确实现：ON CONFLICT 抢占 / 条件 UPDATE / tuple keyset
 $ python -m pytest -q
 ........................                                                 [100%]
-24 passed in 1.29s
+24 passed in 1.13s
 exit=0
