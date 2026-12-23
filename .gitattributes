@@ -14,3 +14,4 @@
 *.css text eol=lf
 *.xml text eol=lf
 MANIFEST.sha256 text eol=lf
+* text eol=lf
